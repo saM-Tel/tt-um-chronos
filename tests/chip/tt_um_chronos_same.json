@@ -1,0 +1,33 @@
+{
+  "again": [],
+  "cycles": 1500,
+  "inputs": [
+    [
+      "ui_in",
+      8
+    ],
+    [
+      "uio_in",
+      8
+    ],
+    [
+      "ena",
+      1
+    ]
+  ],
+  "outputs": [
+    [
+      "uo_out",
+      8
+    ],
+    [
+      "uio_out",
+      8
+    ],
+    [
+      "uio_oe",
+      8
+    ]
+  ],
+  "rounds": 16
+}
