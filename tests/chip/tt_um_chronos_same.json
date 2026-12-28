@@ -1,6 +1,10 @@
 {
-  "again": [],
-  "cycles": 1500,
+  "again": [
+    17,
+    18,
+    19
+  ],
+  "cycles": 6000,
   "inputs": [
     [
       "ui_in",

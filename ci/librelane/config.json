@@ -1,0 +1,186 @@
+{
+  "BOTTOM_MARGIN_MULT": 1,
+  "CLOCK_PERIOD": 16.6667,
+  "CLOCK_PORT": "clk",
+  "DESIGN_NAME": "tt_um_chronos",
+  "DESIGN_REPAIR_BUFFER_OUTPUT_PORTS": false,
+  "DIE_AREA": [
+    0,
+    0,
+    1724.16,
+    710.64
+  ],
+  "DRT_ANTENNA_REPAIR_ITERS": 10,
+  "ERROR_ON_ILLEGAL_OVERLAPS": false,
+  "FP_DEF_TEMPLATE": "dir::frame.def",
+  "FP_SIZING": "absolute",
+  "GND_PIN": "VGND",
+  "GRT_ADJUSTMENT": 0.3,
+  "GRT_ALLOW_CONGESTION": true,
+  "LAYERS_RC": {
+    "*": {
+      "Metal1": {
+        "cap": 0.00013413,
+        "res": 0.00084375
+      },
+      "Metal2": {
+        "cap": 0.00018139,
+        "res": 0.000515
+      },
+      "Metal3": {
+        "cap": 0.0001794,
+        "res": 0.000515
+      },
+      "Metal4": {
+        "cap": 0.00017899,
+        "res": 0.000515
+      }
+    }
+  },
+  "LEFT_MARGIN_MULT": 6,
+  "LINTER_INCLUDE_PDK_MODELS": true,
+  "MACROS": {
+    "RM_IHPSG13_1P_512x16_c2_bm_bist": {
+      "gds": [
+        "dir::../../macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist.gds"
+      ],
+      "instances": {
+        "g_lane[0].u_lane.u_imem": {
+          "location": [
+            581.79,
+            3.78
+          ],
+          "orientation": "FS"
+        },
+        "g_lane[1].u_lane.u_imem": {
+          "location": [
+            826.59,
+            3.78
+          ],
+          "orientation": "FS"
+        },
+        "g_lane[2].u_lane.u_imem": {
+          "location": [
+            1071.39,
+            3.78
+          ],
+          "orientation": "FS"
+        },
+        "g_lane[3].u_lane.u_imem": {
+          "location": [
+            1316.19,
+            3.78
+          ],
+          "orientation": "FS"
+        }
+      },
+      "lef": [
+        "dir::../../macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist.lef"
+      ],
+      "lib": {
+        "nom_fast_*": [
+          "dir::../../macros/RM_IHPSG13_1P_512x16_c2_bm_bist/*fast*.lib"
+        ],
+        "nom_slow_*": [
+          "dir::../../macros/RM_IHPSG13_1P_512x16_c2_bm_bist/*slow*.lib"
+        ],
+        "nom_typ_*": [
+          "dir::../../macros/RM_IHPSG13_1P_512x16_c2_bm_bist/*typ*.lib"
+        ]
+      },
+      "vh": [
+        "dir::../../macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist.v"
+      ]
+    },
+    "RM_IHPSG13_2P_512x16_c2_bm_bist": {
+      "gds": [
+        "dir::../../macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist.gds"
+      ],
+      "instances": {
+        "u_stream_router.u_pkt_sram": {
+          "location": [
+            171.18,
+            3.78
+          ],
+          "orientation": "FS"
+        }
+      },
+      "lef": [
+        "dir::../../macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist.lef"
+      ],
+      "lib": {
+        "nom_fast_*": [
+          "dir::../../macros/RM_IHPSG13_2P_512x16_c2_bm_bist/*fast*.lib"
+        ],
+        "nom_slow_*": [
+          "dir::../../macros/RM_IHPSG13_2P_512x16_c2_bm_bist/*slow*.lib"
+        ],
+        "nom_typ_*": [
+          "dir::../../macros/RM_IHPSG13_2P_512x16_c2_bm_bist/*typ*.lib"
+        ]
+      },
+      "vh": [
+        "dir::../../macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist.v"
+      ]
+    }
+  },
+  "MAGIC_DEF_LABELS": false,
+  "MAGIC_EXT_ABSTRACT_CELLS": [
+    "RM_IHPSG13_1P_512x16_c2_bm_bist",
+    "RM_IHPSG13_2P_512x16_c2_bm_bist"
+  ],
+  "MAGIC_WRITE_LEF_PINONLY": true,
+  "PDN_CFG": "dir::pdn_cfg.tcl",
+  "PDN_MACRO_CONNECTIONS": [
+    "u_stream_router.u_pkt_sram VPWR VGND VDD! VSS!",
+    "u_stream_router.u_pkt_sram VPWR VGND VDDARRAY! VSS!",
+    "g_lane..?0..?.u_lane.u_imem VPWR VGND VDD! VSS!",
+    "g_lane..?0..?.u_lane.u_imem VPWR VGND VDDARRAY! VSS!",
+    "g_lane..?1..?.u_lane.u_imem VPWR VGND VDD! VSS!",
+    "g_lane..?1..?.u_lane.u_imem VPWR VGND VDDARRAY! VSS!",
+    "g_lane..?2..?.u_lane.u_imem VPWR VGND VDD! VSS!",
+    "g_lane..?2..?.u_lane.u_imem VPWR VGND VDDARRAY! VSS!",
+    "g_lane..?3..?.u_lane.u_imem VPWR VGND VDD! VSS!",
+    "g_lane..?3..?.u_lane.u_imem VPWR VGND VDDARRAY! VSS!"
+  ],
+  "PDN_MULTILAYER": false,
+  "PDN_VPITCH": 50.0,
+  "PDN_VWIDTH": 2.1,
+  "PL_ROUTABILITY_DRIVEN": true,
+  "PL_TARGET_DENSITY_PCT": 31.0,
+  "RIGHT_MARGIN_MULT": 6,
+  "ROUTING_OBSTRUCTIONS": [
+    "Metal3 171.18 3.78 573.79 221.55",
+    "Metal4 171.18 3.78 573.79 223.55",
+    "Metal3 581.79 3.78 818.59 193.12",
+    "Metal4 581.79 3.78 818.59 195.12",
+    "Metal3 826.59 3.78 1063.39 193.12",
+    "Metal4 826.59 3.78 1063.39 195.12",
+    "Metal3 1071.39 3.78 1308.19 193.12",
+    "Metal4 1071.39 3.78 1308.19 195.12",
+    "Metal3 1316.19 3.78 1552.99 193.12",
+    "Metal4 1316.19 3.78 1552.99 195.12"
+  ],
+  "RSZ_CORNERS": [
+    "nom_slow_1p08V_125C",
+    "nom_typ_1p20V_25C",
+    "nom_fast_1p32V_m40C"
+  ],
+  "RT_MAX_LAYER": "Metal4",
+  "RUN_KLAYOUT_DRC": true,
+  "RUN_KLAYOUT_XOR": false,
+  "RUN_MAGIC_DRC": false,
+  "SYNTH_STRATEGY": "AREA 0",
+  "TOP_MARGIN_MULT": 1,
+  "VDD_PIN": "VPWR",
+  "VERILOG_FILES": [
+    "dir::../../layout/tt_um_chronos_tuned.v"
+  ],
+  "meta": {
+    "flow": "Classic",
+    "substituting_steps": {
+      "+OpenROAD.GeneratePDN": "Chip.MacroStripes",
+      "-Odb.RemovePDNObstructions": "Chip.CheckStripes"
+    }
+  }
+}

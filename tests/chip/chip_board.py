@@ -48,8 +48,8 @@ class BoardError(Exception):
     """The board cannot do that, or something never came."""
 
 
-def _ask(what, **more):
-    _out.write(json.dumps({"do": what, **more}) + "\n")
+def _ask(_do, **more):
+    _out.write(json.dumps({"do": _do, **more}) + "\n")
     _out.flush()
     line = _in.readline()
     if not line:

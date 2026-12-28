@@ -100,6 +100,26 @@ module lane_core_tb;
     initial clk = 0;
     always #5 clk = ~clk;
 
+    // Drive registers: copied onto the DUT inputs at the falling edge in tick().
+    reg         d_rst_n;
+    reg         d_soft_rst;
+    reg         d_run_en;
+    reg         d_host_pc_wr;
+    reg  [8:0]  d_host_pc_wdata;
+    reg  [15:0] d_imem_dout;
+    reg  [15:0] d_time_now;
+    reg  [3:0]  d_pin_in;
+    reg  [15:0] d_phy_csr_rdata;
+    reg  [9:0]  d_phy_status;
+    reg         d_phy_clr_late;
+    reg         d_host_csr_wr;
+    reg  [3:0]  d_host_csr_addr;
+    reg  [15:0] d_host_csr_wdata;
+    reg         d_pkt_ack;
+    reg  [15:0] d_pkt_rdata;
+    reg         d_send_ack;
+    reg         d_trig_set;
+
     // Golden reference model state
     reg [8:0]  m_pc;
     reg [15:0] m_r [0:3];
@@ -176,7 +196,76 @@ module lane_core_tb;
     reg [3:0]  old_rise_sticky;
     reg [3:0]  old_fall_sticky;
     reg [15:0] old_dl;
-    integer    k, j;
+    integer    j;
+
+    integer err_p1, err_p2, err_p3, err_p4, err_p5, err_p6, err_p7, err_p8;
+    integer cyc, seed, tick_cnt, phase_p;
+
+    // Instruction encoders
+    function [15:0] enc_alu;
+        input [1:0] rd; input [1:0] rs; input [3:0] fn; input [3:0] imm4;
+        begin enc_alu = {4'h0, rd, rs, fn, imm4}; end
+    endfunction
+    function [15:0] enc_ldi;
+        input [1:0] rd; input [1:0] hi; input [7:0] imm8;
+        begin enc_ldi = {4'h1, rd, hi, imm8}; end
+    endfunction
+    function [15:0] enc_time;
+        input [1:0] rd; input [1:0] mode; input [7:0] imm8;
+        begin enc_time = {4'h2, rd, mode, imm8}; end
+    endfunction
+    function [15:0] enc_pin;
+        input at_dl; input is_oe; input [1:0] pmode; input [3:0] mask; input [3:0] val;
+        begin enc_pin = {4'h3, at_dl, is_oe, pmode, mask, val}; end
+    endfunction
+    function [15:0] enc_wait_ev;
+        input to_en; input [1:0] pol; input [3:0] src; input [4:0] opt;
+        begin enc_wait_ev = {4'h4, to_en, pol, src, opt}; end
+    endfunction
+    function [15:0] enc_csr_r;
+        input [1:0] rd; input [3:0] csr;
+        begin enc_csr_r = {4'h5, rd, 2'b00, csr, 4'b0000}; end
+    endfunction
+    function [15:0] enc_csr_w;
+        input [1:0] rs; input imm_en; input [3:0] csr; input [3:0] imm4;
+        begin enc_csr_w = {4'h6, rs, imm_en, 1'b0, csr, imm4}; end
+    endfunction
+    function [15:0] enc_pkt;
+        input is_wr; input auto_inc; input [1:0] rd; input [1:0] addr_r;
+        begin enc_pkt = {4'h7, is_wr, auto_inc, rd, addr_r, 6'b0}; end
+    endfunction
+    function [15:0] enc_f8;
+        input [1:0] fn; input [1:0] rd; input [1:0] tgt; input [5:0] imm6;
+        begin enc_f8 = {4'h8, fn, rd, tgt, imm6}; end
+    endfunction
+    function [15:0] enc_jmp;
+        input [8:0] addr;
+        begin enc_jmp = {4'h9, 3'b0, addr}; end
+    endfunction
+    function [15:0] enc_call;
+        input [8:0] addr;
+        begin enc_call = {4'hA, 3'b0, addr}; end
+    endfunction
+    function [15:0] enc_sys;
+        input [1:0] fn;
+        begin enc_sys = {4'hB, fn, 10'b0}; end
+    endfunction
+    function [15:0] enc_bcc;
+        input [2:0] cond; input [8:0] off9;
+        begin enc_bcc = {4'hC, cond, off9}; end
+    endfunction
+    function [15:0] enc_djnz;
+        input [1:0] rd; input [8:0] addr;
+        begin enc_djnz = {4'hD, rd, 1'b0, addr}; end
+    endfunction
+    function [15:0] enc_bpin;
+        input [1:0] pin; input pol; input [8:0] addr;
+        begin enc_bpin = {4'hE, pin, pol, addr}; end
+    endfunction
+    function [15:0] enc_bstat;
+        input [2:0] flag; input [8:0] addr;
+        begin enc_bstat = {4'hF, flag, addr}; end
+    endfunction
 
     task model_comb;
         begin
@@ -270,7 +359,6 @@ module lane_core_tb;
                 e_imem_ren  = 1'b0;
                 e_imem_addr = m_pc;
             end else if (m_state == 2'd0) begin
-                // HALT -> PREFETCH
                 e_imem_ren  = 1'b0;
                 e_imem_addr = m_pc;
             end else if (m_state == 2'd1) begin
@@ -502,7 +590,6 @@ module lane_core_tb;
                 old_fall_sticky = m_fall_sticky;
                 old_dl          = m_dl;
 
-                // Edge tracking runs every cycle (lane CSR_W to CSR 2 wins over host)
                 clr_rise = 4'd0;
                 clr_fall = 4'd0;
                 if (lane_csr_wr && lane_csr_waddr == 4'd2) begin
@@ -516,7 +603,6 @@ module lane_core_tb;
                 m_rise_sticky = (old_rise_sticky & ~clr_rise) | e_pin_rise;
                 m_fall_sticky = (old_fall_sticky & ~clr_fall) | e_pin_fall;
 
-                // Host CSR writes
                 if (host_csr_wr) begin
                     case (host_csr_addr)
                         4'd0:  m_pin_map = host_csr_wdata;
@@ -526,14 +612,11 @@ module lane_core_tb;
                     endcase
                 end
 
-                // Late clear
                 if (phy_clr_late || clr_late_by_inst) m_late = 1'b0;
 
-                // Trig flag
                 if (trig_set) m_trig = 1'b1;
                 else if (clr_trig_by_inst) m_trig = 1'b0;
 
-                // Default pulses
                 m_halted_pulse = 1'b0;
                 m_sw_irq_pulse = 1'b0;
 
@@ -757,152 +840,565 @@ module lane_core_tb;
         end
     endtask
 
-    integer err_p1, err_p2, err_p3, err_p4, err_p5, err_p6, err_p7;
-    integer cyc;
-
     task check_all;
         input integer tag;
+        reg any_fail;
         begin
             model_comb;
             #4;
+            any_fail = 1'b0;
             if (pc_out !== m_pc) begin
                 $display("FAIL %0d ns cyc=%0d pc_out=%h exp=%h", $time, tag, pc_out, m_pc);
-                err_p2 = err_p2 + 1;
+                err_p2 = err_p2 + 1; any_fail = 1'b1;
             end
             if (halted_pulse !== m_halted_pulse || sw_irq_pulse !== m_sw_irq_pulse) begin
                 $display("FAIL %0d ns cyc=%0d pulses h=%b/%b i=%b/%b", $time, tag, halted_pulse, m_halted_pulse, sw_irq_pulse, m_sw_irq_pulse);
-                err_p2 = err_p2 + 1;
+                err_p2 = err_p2 + 1; any_fail = 1'b1;
             end
             if (imem_ren !== e_imem_ren || imem_addr !== e_imem_addr) begin
                 $display("FAIL %0d ns cyc=%0d imem ren=%b/%b addr=%h/%h", $time, tag, imem_ren, e_imem_ren, imem_addr, e_imem_addr);
-                err_p2 = err_p2 + 1;
+                err_p2 = err_p2 + 1; any_fail = 1'b1;
             end
             if (pin_map !== m_pin_map || gpio_out !== m_gpio_out || gpio_oe !== m_gpio_oe) begin
                 $display("FAIL %0d ns cyc=%0d gpio map=%h/%h out=%h/%h oe=%h/%h", $time, tag, pin_map, m_pin_map, gpio_out, m_gpio_out, gpio_oe, m_gpio_oe);
-                err_p4 = err_p4 + 1;
+                err_p4 = err_p4 + 1; any_fail = 1'b1;
             end
             if (pin_rise !== e_pin_rise || pin_fall !== e_pin_fall) begin
                 $display("FAIL %0d ns cyc=%0d edges rise=%h/%h fall=%h/%h", $time, tag, pin_rise, e_pin_rise, pin_fall, e_pin_fall);
-                err_p3 = err_p3 + 1;
+                err_p3 = err_p3 + 1; any_fail = 1'b1;
             end
             if (core_csr_rdata !== e_core_csr_rdata) begin
                 $display("FAIL %0d ns cyc=%0d csr_rdata=%h exp=%h", $time, tag, core_csr_rdata, e_core_csr_rdata);
-                err_p4 = err_p4 + 1;
+                err_p4 = err_p4 + 1; any_fail = 1'b1;
             end
             if (late_flag !== m_late) begin
                 $display("FAIL %0d ns cyc=%0d late_flag=%b exp=%b", $time, tag, late_flag, m_late);
-                err_p5 = err_p5 + 1;
+                err_p5 = err_p5 + 1; any_fail = 1'b1;
             end
             if (phy_csr_rd !== e_phy_csr_rd || phy_csr_wr !== e_phy_csr_wr || phy_csr_addr !== e_phy_csr_addr || phy_csr_wdata !== e_phy_csr_wdata) begin
                 $display("FAIL %0d ns cyc=%0d phy_csr rd=%b/%b wr=%b/%b a=%h/%h wd=%h/%h", $time, tag, phy_csr_rd, e_phy_csr_rd, phy_csr_wr, e_phy_csr_wr, phy_csr_addr, e_phy_csr_addr, phy_csr_wdata, e_phy_csr_wdata);
-                err_p6 = err_p6 + 1;
+                err_p6 = err_p6 + 1; any_fail = 1'b1;
             end
             if (crc_step_en !== e_crc_step_en || crc_step_bit !== e_crc_step_bit) begin
                 $display("FAIL %0d ns cyc=%0d crc en=%b/%b bit=%b/%b", $time, tag, crc_step_en, e_crc_step_en, crc_step_bit, e_crc_step_bit);
-                err_p6 = err_p6 + 1;
+                err_p6 = err_p6 + 1; any_fail = 1'b1;
             end
             if (pkt_req !== e_pkt_req || pkt_we !== e_pkt_we || pkt_addr !== e_pkt_addr || pkt_wdata !== e_pkt_wdata) begin
                 $display("FAIL %0d ns cyc=%0d pkt req=%b/%b we=%b/%b a=%h/%h wd=%h/%h", $time, tag, pkt_req, e_pkt_req, pkt_we, e_pkt_we, pkt_addr, e_pkt_addr, pkt_wdata, e_pkt_wdata);
-                err_p6 = err_p6 + 1;
+                err_p6 = err_p6 + 1; any_fail = 1'b1;
             end
             if (send_req !== e_send_req || send_dst !== e_send_dst || send_data !== e_send_data) begin
                 $display("FAIL %0d ns cyc=%0d send req=%b/%b d=%h/%h wd=%h/%h", $time, tag, send_req, e_send_req, send_dst, e_send_dst, send_data, e_send_data);
-                err_p6 = err_p6 + 1;
+                err_p6 = err_p6 + 1; any_fail = 1'b1;
             end
             if (trig_req !== e_trig_req || trig_dst !== e_trig_dst) begin
                 $display("FAIL %0d ns cyc=%0d trig req=%b/%b d=%h/%h", $time, tag, trig_req, e_trig_req, trig_dst, e_trig_dst);
-                err_p7 = err_p7 + 1;
+                err_p7 = err_p7 + 1; any_fail = 1'b1;
+            end
+            if (any_fail && phase_p != 0) begin
+                case (phase_p)
+                    1: err_p1 = err_p1 + 1;
+                    2: err_p2 = err_p2 + 1;
+                    3: err_p3 = err_p3 + 1;
+                    4: err_p4 = err_p4 + 1;
+                    5: err_p5 = err_p5 + 1;
+                    6: err_p6 = err_p6 + 1;
+                    7: err_p7 = err_p7 + 1;
+                    8: err_p8 = err_p8 + 1;
+                    default: ;
+                endcase
             end
         end
     endtask
 
-    // Watchdog
+    task set_defaults;
+        begin
+            d_rst_n = 1'b1; d_soft_rst = 1'b0; d_run_en = 1'b0;
+            d_host_pc_wr = 1'b0; d_host_pc_wdata = 9'd0;
+            d_imem_dout = 16'd0; d_time_now = 16'd0; d_pin_in = 4'd0;
+            d_phy_csr_rdata = 16'd0; d_phy_status = 10'd0; d_phy_clr_late = 1'b0;
+            d_host_csr_wr = 1'b0; d_host_csr_addr = 4'd0; d_host_csr_wdata = 16'd0;
+            d_pkt_ack = 1'b0; d_pkt_rdata = 16'd0; d_send_ack = 1'b0; d_trig_set = 1'b0;
+        end
+    endtask
+
+    task tick;
+        begin
+            @(negedge clk);
+            rst_n = d_rst_n; soft_rst = d_soft_rst; run_en = d_run_en;
+            host_pc_wr = d_host_pc_wr; host_pc_wdata = d_host_pc_wdata;
+            imem_dout = d_imem_dout; time_now = d_time_now; pin_in = d_pin_in;
+            phy_csr_rdata = d_phy_csr_rdata; phy_status = d_phy_status;
+            phy_clr_late = d_phy_clr_late;
+            host_csr_wr = d_host_csr_wr; host_csr_addr = d_host_csr_addr; host_csr_wdata = d_host_csr_wdata;
+            pkt_ack = d_pkt_ack; pkt_rdata = d_pkt_rdata; send_ack = d_send_ack; trig_set = d_trig_set;
+            check_all(tick_cnt);
+            @(posedge clk);
+            model_seq;
+            tick_cnt = tick_cnt + 1;
+        end
+    endtask
+
+    task start_run;
+        begin
+            d_run_en = 1'b1;
+            tick;
+            tick;
+        end
+    endtask
+
+    task stop_run;
+        begin
+            d_run_en = 1'b0;
+            tick;
+        end
+    endtask
+
+    task run_inst;
+        input [15:0] inst;
+        begin
+            d_imem_dout = inst;
+            tick;
+        end
+    endtask
+
+    task host_write;
+        input [3:0] addr;
+        input [15:0] wdata;
+        begin
+            d_host_csr_wr = 1'b1; d_host_csr_addr = addr; d_host_csr_wdata = wdata;
+            tick;
+            d_host_csr_wr = 1'b0;
+        end
+    endtask
+
+    task do_soft_reset;
+        begin
+            d_run_en = 1'b0; d_soft_rst = 1'b1;
+            tick; tick;
+            d_soft_rst = 1'b0;
+            tick;
+        end
+    endtask
+
     initial begin
         #500000;
         $display("FAIL %0d ns timeout watchdog expired", $time);
         $finish;
     end
 
-    integer seed;
     initial begin
         err_p1 = 0; err_p2 = 0; err_p3 = 0; err_p4 = 0;
-        err_p5 = 0; err_p6 = 0; err_p7 = 0;
-        seed = 32'h12345678;
+        err_p5 = 0; err_p6 = 0; err_p7 = 0; err_p8 = 0;
+        seed = 32'h12345678; tick_cnt = 0; phase_p = 0;
 
-        rst_n          = 1'b1;
-        soft_rst       = 1'b0;
-        run_en         = 1'b0;
-        host_pc_wr     = 1'b0;
-        host_pc_wdata  = 9'd0;
-        imem_dout      = 16'd0;
-        time_now       = 16'd0;
-        pin_in         = 4'd0;
-        phy_csr_rdata  = 16'd0;
-        phy_status     = 10'd0;
-        phy_clr_late   = 1'b0;
-        host_csr_wr    = 1'b0;
-        host_csr_addr  = 4'd0;
-        host_csr_wdata = 16'd0;
-        pkt_ack        = 1'b0;
-        pkt_rdata      = 16'd0;
-        send_ack       = 1'b0;
-        trig_set       = 1'b0;
+        set_defaults;
+        rst_n = 1'b1; soft_rst = 1'b0; run_en = 1'b0;
+        host_pc_wr = 1'b0; host_pc_wdata = 9'd0; imem_dout = 16'd0;
+        time_now = 16'd0; pin_in = 4'd0; phy_csr_rdata = 16'd0;
+        phy_status = 10'd0; phy_clr_late = 1'b0;
+        host_csr_wr = 1'b0; host_csr_addr = 4'd0; host_csr_wdata = 16'd0;
+        pkt_ack = 1'b0; pkt_rdata = 16'd0; send_ack = 1'b0; trig_set = 1'b0;
 
-        // Reset edge
+        // Reset edge: start high, lower after #1, keep low two clocks.
         #1 rst_n = 1'b0;
         model_seq;
         repeat (2) @(posedge clk);
-        @(negedge clk);
-        rst_n = 1'b1;
-        check_all(0);
-        if (pc_out !== 9'd0 || pin_map !== 16'd0 || late_flag !== 1'b0 || imem_ren !== 1'b0) err_p1 = err_p1 + 1;
 
-        // Run 3000 randomized cycles against the golden model
-        for (cyc = 1; cyc <= 3000; cyc = cyc + 1) begin
-            @(negedge clk);
-            rst_n          = (($random(seed) & 32'hFF) != 0);
-            soft_rst       = (($random(seed) & 32'h7F) == 0);
-            if (m_state == 2'd2 && run_en && stall && rst_n && !soft_rst) begin
-                // Hold run_en and imem_dout while stalling (unstated to change mid-stall)
-                run_en     = 1'b1;
-                imem_dout  = imem_dout;
+        phase_p = 1;
+        tick; // first non-reset cycle: every register must read 0
+        phase_p = 0;
+        if (pc_out !== 9'd0 || pin_map !== 16'd0 || gpio_out !== 4'd0 || gpio_oe !== 4'd0 ||
+            late_flag !== 1'b0 || imem_ren !== 1'b0 || halted_pulse !== 1'b0 || sw_irq_pulse !== 1'b0)
+            err_p1 = err_p1 + 1;
+
+        // ---- Promise 1: reset in the middle (soft_rst and rst_n) ----
+        phase_p = 0;
+        host_write(4'd0, 16'hA5A5);
+        host_write(4'd1, 16'h0A05);
+        host_write(4'd14, 16'h0064);
+        d_pin_in = 4'b1111; tick;
+        d_pin_in = 4'b0101; tick;
+        d_trig_set = 1'b1; tick; d_trig_set = 1'b0;
+        d_pin_in = 4'b0000;
+        start_run;
+        run_inst(enc_ldi(2'd1, 2'd0, 8'h34));
+        run_inst(enc_ldi(2'd1, 2'd1, 8'h12));
+        run_inst(enc_call(9'd20));
+        stop_run;
+        d_soft_rst = 1'b1; tick; tick;
+        d_soft_rst = 1'b0;
+        phase_p = 1; tick; phase_p = 0; // all zero again, incl. pin_prev/sticky
+        d_pin_in = 4'b1111; tick; // rise from reset pin_prev=0
+        d_pin_in = 4'b0000; tick;
+        start_run;
+        run_inst(enc_ldi(2'd2, 2'd0, 8'hFF));
+        run_inst(enc_ldi(2'd2, 2'd1, 8'hFF));
+        d_rst_n = 1'b0; tick; tick;
+        d_rst_n = 1'b1;
+        phase_p = 1; tick; phase_p = 0;
+        stop_run; set_defaults;
+
+        // ---- Promise 2: FSM, PC extremes, host PC load ----
+        phase_p = 2; set_defaults;
+        d_host_pc_wr = 1'b1; d_host_pc_wdata = 9'd511; tick; d_host_pc_wr = 1'b0;
+        d_run_en = 1'b1; tick; // HALT -> PREFETCH (ren still 0 in HALT)
+        tick;                  // PREFETCH: ren=1 addr=511 -> RUN
+        run_inst(enc_sys(2'd2)); // NOP at 511 wraps pc to 0
+        d_host_pc_wr = 1'b1; d_host_pc_wdata = 9'd100; run_inst(enc_sys(2'd2)); d_host_pc_wr = 1'b0; // ignored in RUN
+        d_run_en = 1'b0; tick; // hold HALT
+        d_host_pc_wr = 1'b1; d_host_pc_wdata = 9'd5; tick; d_host_pc_wr = 1'b0;
+        d_run_en = 1'b1; tick; tick; // to RUN
+        run_inst(enc_sys(2'd1)); // HALT: pc 5->6, pulses next cycle
+        tick; // pulses=1, ren=0, -> PREFETCH
+        d_run_en = 1'b0; tick;
+        d_host_pc_wr = 1'b1; d_host_pc_wdata = 9'd0; tick; d_host_pc_wr = 1'b0;
+        phase_p = 0; set_defaults;
+
+        // ---- Promise 3: edge tracking every cycle ----
+        phase_p = 3; set_defaults;
+        d_pin_in = 4'b0000; tick;
+        d_pin_in = 4'b1111; tick; // rise 1111
+        d_pin_in = 4'b1111; tick; // no edge
+        d_pin_in = 4'b0101; tick; // fall 1010
+        d_pin_in = 4'b0101; tick;
+        d_pin_in = 4'b0000; tick; // fall 0101, sticky retains 1010
+        d_host_csr_addr = 4'd2; tick;
+        // clear rise + new rise in the same cycle: new edge wins (formula)
+        d_pin_in = 4'b1111; d_host_csr_wr = 1'b1; d_host_csr_addr = 4'd2; d_host_csr_wdata = 16'h00F0; tick; d_host_csr_wr = 1'b0;
+        // clear fall only, no new fall
+        d_pin_in = 4'b1111; d_host_csr_wr = 1'b1; d_host_csr_addr = 4'd2; d_host_csr_wdata = 16'h0F00; tick; d_host_csr_wr = 1'b0;
+        // clear both + new fall edge
+        d_pin_in = 4'b0000; d_host_csr_wr = 1'b1; d_host_csr_addr = 4'd2; d_host_csr_wdata = 16'h0FF0; tick; d_host_csr_wr = 1'b0;
+        phase_p = 0; set_defaults;
+
+        // ---- Promise 4: core CSRs, stamp ignored, lane wins ----
+        phase_p = 4; set_defaults;
+        host_write(4'd0, 16'hFFFF); d_host_csr_addr = 4'd0; tick;
+        host_write(4'd0, 16'h0000); d_host_csr_addr = 4'd0; tick;
+        host_write(4'd1, 16'h0F0A); d_host_csr_addr = 4'd1; tick;
+        host_write(4'd1, 16'h0000); d_host_csr_addr = 4'd1; tick;
+        host_write(4'd14, 16'hFFFF); d_host_csr_addr = 4'd14; tick;
+        host_write(4'd14, 16'd0); d_host_csr_addr = 4'd14; tick;
+        host_write(4'd15, 16'h1234); d_host_csr_addr = 4'd15; tick; // stamp still 0
+        start_run; d_time_now = 16'hBEEF;
+        run_inst(enc_wait_ev(1'b0, 2'd0, 4'd13, 5'd0)); // stamp=BEEF
+        stop_run;
+        host_write(4'd15, 16'h0000); d_host_csr_addr = 4'd15; tick; // still BEEF
+        start_run; d_time_now = 16'd0;
+        run_inst(enc_csr_w(2'd0, 1'b1, 4'd0, 4'hA));
+        run_inst(enc_csr_r(2'd2, 4'd0));
+        run_inst(enc_csr_w(2'd0, 1'b1, 4'd1, 4'h5));
+        run_inst(enc_csr_r(2'd3, 4'd1));
+        run_inst(enc_ldi(2'd1, 2'd0, 8'h34));
+        run_inst(enc_ldi(2'd1, 2'd1, 8'h12));
+        run_inst(enc_csr_w(2'd1, 1'b0, 4'd14, 4'd0));
+        run_inst(enc_csr_r(2'd0, 4'd14));
+        run_inst(enc_csr_r(2'd0, 4'd15));
+        run_inst(enc_csr_w(2'd0, 1'b1, 4'd15, 4'hF)); // ignored
+        run_inst(enc_csr_r(2'd0, 4'd15));
+        d_phy_csr_rdata = 16'h8001; run_inst(enc_csr_r(2'd0, 4'd3));
+        d_phy_csr_rdata = 16'h0000; run_inst(enc_csr_r(2'd0, 4'd13));
+        run_inst(enc_csr_w(2'd0, 1'b1, 4'd5, 4'h9));
+        run_inst(enc_csr_w(2'd1, 1'b0, 4'd7, 4'd0));
+        stop_run;
+        start_run; // simultaneous lane vs host, lane wins
+        d_host_csr_wr = 1'b1; d_host_csr_addr = 4'd0; d_host_csr_wdata = 16'hFFFF;
+        run_inst(enc_csr_w(2'd0, 1'b1, 4'd0, 4'hA)); d_host_csr_wr = 1'b0;
+        d_host_csr_wr = 1'b1; d_host_csr_addr = 4'd1; d_host_csr_wdata = 16'h0F0A;
+        run_inst(enc_csr_w(2'd0, 1'b1, 4'd1, 4'h5)); d_host_csr_wr = 1'b0;
+        d_host_csr_wr = 1'b1; d_host_csr_addr = 4'd14; d_host_csr_wdata = 16'hFFFF;
+        run_inst(enc_csr_w(2'd0, 1'b1, 4'd14, 4'h7)); d_host_csr_wr = 1'b0;
+        stop_run;
+        d_host_csr_addr = 4'd3; tick; d_host_csr_addr = 4'd12; tick; d_host_csr_addr = 4'd9; tick;
+        phase_p = 0; set_defaults;
+
+        // ---- Promise 5: deadline / WAITDL / PIN.AT / late clear ----
+        phase_p = 5; set_defaults;
+        host_write(4'd14, 16'd10);
+        start_run; d_time_now = 16'd5;
+        run_inst(enc_time(2'd0, 2'd3, 8'd0)); // stall
+        d_time_now = 16'd9; run_inst(enc_time(2'd0, 2'd3, 8'd0)); // stall
+        d_time_now = 16'd10; run_inst(enc_time(2'd0, 2'd3, 8'd0)); // diff 0, execute
+        d_time_now = 16'd11; run_inst(enc_time(2'd0, 2'd3, 8'd0)); // already_late, late=1
+        stop_run; d_phy_clr_late = 1'b1; tick; d_phy_clr_late = 1'b0;
+        start_run; d_time_now = 16'd12;
+        run_inst(enc_time(2'd0, 2'd3, 8'd0)); // late=1 again
+        run_inst(enc_ldi(2'd1, 2'd0, 8'h20));
+        run_inst(enc_csr_w(2'd1, 1'b0, 4'd6, 4'd0)); // CSR6 bit5 clears late
+        stop_run;
+        host_write(4'd14, 16'd20);
+        start_run; d_time_now = 16'd15; d_pin_in = 4'b0000;
+        run_inst(enc_pin(1'b1, 1'b0, 2'd3, 4'b1111, 4'd0)); // PIN.AT stall
+        d_time_now = 16'd21; run_inst(enc_pin(1'b1, 1'b0, 2'd3, 4'b1111, 4'd0)); // stalled_prev: execute, no late
+        stop_run; host_write(4'd14, 16'd30);
+        start_run; d_time_now = 16'd35; d_pin_in = 4'b0010;
+        run_inst(enc_pin(1'b1, 1'b0, 2'd3, 4'b0010, 4'd2)); // first try already_late: late=1
+        stop_run; d_phy_clr_late = 1'b1; tick; d_phy_clr_late = 1'b0;
+        host_write(4'd14, 16'd30);
+        start_run; d_time_now = 16'd40; d_phy_status = 10'd0;
+        run_inst(enc_wait_ev(1'b1, 2'd0, 4'd8, 5'd0)); // timeout wake, never late
+        stop_run;
+        phase_p = 0; set_defaults;
+
+        // ---- Promise 6: ALU / LDI / TIME ----
+        phase_p = 6;
+        do_soft_reset; start_run; d_time_now = 16'd0; d_pin_in = 4'b0000; d_phy_status = 10'd0;
+        run_inst(enc_ldi(2'd1, 2'd0, 8'h34)); run_inst(enc_ldi(2'd1, 2'd1, 8'h12)); // R1=1234
+        run_inst(enc_ldi(2'd2, 2'd0, 8'h00)); run_inst(enc_ldi(2'd2, 2'd1, 8'hFF)); // R2=FF00
+        run_inst(enc_ldi(2'd3, 2'd0, 8'hFF)); run_inst(enc_ldi(2'd3, 2'd1, 8'hFF)); // R3=FFFF
+        run_inst(enc_ldi(2'd0, 2'd0, 8'h00)); run_inst(enc_ldi(2'd0, 2'd1, 8'h80)); // R0=8000
+        run_inst(enc_alu(2'd0, 2'd1, 4'h0, 4'd0)); // MOV R0=R1
+        run_inst(enc_alu(2'd0, 2'd2, 4'h1, 4'd0)); // ADD overflow
+        run_inst(enc_alu(2'd0, 2'd1, 4'h2, 4'd0)); // SUB
+        run_inst(enc_alu(2'd0, 2'd2, 4'h3, 4'd0)); // AND
+        run_inst(enc_alu(2'd0, 2'd2, 4'h4, 4'd0)); // OR
+        run_inst(enc_alu(2'd0, 2'd2, 4'h5, 4'd0)); // XOR
+        run_inst(enc_alu(2'd0, 2'd2, 4'h6, 4'd0)); // NOT
+        run_inst(enc_alu(2'd0, 2'd2, 4'h7, 4'd0)); // CMP flags only
+        run_inst(enc_alu(2'd1, 2'd0, 4'h8, 4'h1)); // SHL imm1
+        run_inst(enc_alu(2'd1, 2'd2, 4'h8, 4'h0)); // SHL sh=R2[3:0]=0, C unchanged
+        run_inst(enc_alu(2'd3, 2'd0, 4'h8, 4'hF)); // SHL by 15
+        run_inst(enc_alu(2'd3, 2'd0, 4'h9, 4'h1)); // SHR imm1
+        run_inst(enc_alu(2'd1, 2'd2, 4'h9, 4'h0)); // SHR sh=0
+        run_inst(enc_ldi(2'd2, 2'd0, 8'h05)); run_inst(enc_ldi(2'd2, 2'd1, 8'h00)); // R2=0005
+        run_inst(enc_alu(2'd1, 2'd2, 4'h8, 4'h0)); // SHL sh=5 via rs
+        run_inst(enc_alu(2'd1, 2'd2, 4'h9, 4'h0)); // SHR sh=5 via rs
+        run_inst(enc_alu(2'd1, 2'd0, 4'hA, 4'hF)); // ADDI
+        run_inst(enc_alu(2'd1, 2'd0, 4'hB, 4'h1)); // SUBI
+        run_inst(enc_alu(2'd1, 2'd0, 4'hC, 4'hF)); // ANDI
+        run_inst(enc_alu(2'd1, 2'd0, 4'hD, 4'hA)); // ORI
+        run_inst(enc_ldi(2'd2, 2'd0, 8'h01)); run_inst(enc_ldi(2'd2, 2'd1, 8'h00));
+        run_inst(enc_alu(2'd0, 2'd2, 4'hE, 4'd0)); // CRCSTEP bit=1
+        run_inst(enc_ldi(2'd2, 2'd0, 8'h00)); run_inst(enc_ldi(2'd2, 2'd1, 8'h00));
+        run_inst(enc_alu(2'd0, 2'd2, 4'hE, 4'd0)); // CRCSTEP bit=0
+        run_inst(enc_ldi(2'd1, 2'd0, 8'h34)); run_inst(enc_ldi(2'd1, 2'd1, 8'h12));
+        run_inst(enc_alu(2'd0, 2'd1, 4'hF, 4'd0)); // SWP bytes
+        run_inst(enc_alu(2'd0, 2'd1, 4'hF, 4'd1)); // SWP bit-reverse
+        stop_run;
+        do_soft_reset; start_run; d_time_now = 16'hFFFF;
+        run_inst(enc_ldi(2'd0, 2'd0, 8'hFF)); run_inst(enc_ldi(2'd0, 2'd1, 8'hFF));
+        run_inst(enc_ldi(2'd1, 2'd2, 8'h0A)); // FF0A
+        run_inst(enc_ldi(2'd2, 2'd3, 8'h01)); // R2=1
+        run_inst(enc_ldi(2'd2, 2'd3, 8'hFF)); // R2=0100
+        d_time_now = 16'h8000; run_inst(enc_time(2'd3, 2'd0, 8'd0)); // R3=time
+        run_inst(enc_time(2'd1, 2'd1, 8'd0)); // DL=R1
+        run_inst(enc_time(2'd1, 2'd1, 8'd10)); // DL=time+10
+        run_inst(enc_time(2'd1, 2'd2, 8'd0)); // DL+=R1
+        run_inst(enc_time(2'd1, 2'd2, 8'h05)); // DL+=5
+        run_inst(enc_time(2'd1, 2'd3, 8'd0)); // DL=time (rd1)
+        run_inst(enc_time(2'd2, 2'd3, 8'd0)); // R0=time-DL=0
+        d_time_now = 16'h9000; run_inst(enc_time(2'd1, 2'd3, 8'd0));
+        run_inst(enc_time(2'd2, 2'd3, 8'd0)); // R0=0
+        d_time_now = 16'h1357; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd13, 5'd0)); // stamp
+        run_inst(enc_time(2'd3, 2'd3, 8'd0)); // R0=STAMP
+        stop_run;
+
+        // PIN pmode 00/01/10/11 (at_dl=0)
+        do_soft_reset; start_run; d_pin_in = 4'b1010; d_time_now = 16'd0;
+        run_inst(enc_pin(1'b0, 1'b0, 2'd0, 4'b1111, 4'b1010));
+        run_inst(enc_pin(1'b0, 1'b1, 2'd0, 4'b1111, 4'b0101));
+        run_inst(enc_pin(1'b0, 1'b0, 2'd1, 4'b1111, 4'b0101));
+        run_inst(enc_pin(1'b0, 1'b0, 2'd1, 4'b1001, 4'b1111));
+        run_inst(enc_ldi(2'd1, 2'd0, 8'h03)); run_inst(enc_ldi(2'd1, 2'd1, 8'h00)); // R1=3
+        run_inst(enc_pin(1'b0, 1'b0, 2'd2, 4'b0001, 4'd1)); // drive bit, shift R1
+        run_inst(enc_pin(1'b0, 1'b1, 2'd2, 4'b0001, 4'd1));
+        run_inst(enc_pin(1'b0, 1'b0, 2'd2, 4'b0000, 4'd1)); // mask0: no shift
+        run_inst(enc_pin(1'b0, 1'b0, 2'd3, 4'b1010, 4'd2)); // R2=1010
+        run_inst(enc_pin(1'b0, 1'b0, 2'd3, 4'b0101, 4'd2)); // pin&mask=0 -> Z=1
+        stop_run;
+
+        // WAIT_EV sources, stall then wake, timeout
+        do_soft_reset; start_run; d_phy_status = 10'd0; d_pin_in = 4'b0000; d_time_now = 16'd100;
+        run_inst(enc_wait_ev(1'b0, 2'd0, 4'd0, 5'd0)); // ~pin0 hit
+        d_pin_in = 4'b0001; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd0, 5'd0)); // stall
+        run_inst(enc_wait_ev(1'b0, 2'd1, 4'd0, 5'd0)); // pin0 hit
+        d_pin_in = 4'b0011; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd1, 5'd1)); // any-edge pin1
+        run_inst(enc_wait_ev(1'b0, 2'd0, 4'd4, 5'd0)); // stall: pins not both low
+        d_pin_in = 4'b0000; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd4, 5'd0)); // hit
+        d_phy_status = 10'b0000001000; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd5, 5'd0)); // rx_empty stall
+        d_phy_status = 10'd0; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd5, 5'd0)); // hit
+        d_phy_status = 10'b0000000010; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd6, 5'd0)); // tx_full stall
+        d_phy_status = 10'd0; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd6, 5'd0)); // hit
+        d_phy_status = 10'd1; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd7, 5'd0)); // tx_busy stall
+        d_phy_status = 10'd0; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd7, 5'd0)); // hit
+        d_phy_status = 10'd0; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd8, 5'd0)); // sync stall
+        d_phy_status = 10'd32; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd8, 5'd0)); // hit
+        d_phy_status = 10'd0; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd9, 5'd0)); // code stall
+        d_phy_status = 10'd128; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd9, 5'd0)); // hit
+        d_phy_status = 10'd0; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd10, 5'd0)); // stuff stall
+        d_phy_status = 10'd64; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd10, 5'd0)); // hit
+        d_phy_status = 10'd0; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd12, 5'd0)); // combined stall
+        d_phy_status = 10'd256; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd12, 5'd0)); // se0 hit
+        run_inst(enc_wait_ev(1'b0, 2'd0, 4'd11, 5'd0)); // trig stall
+        d_trig_set = 1'b1; run_inst(enc_wait_ev(1'b0, 2'd0, 4'd11, 5'd0)); d_trig_set = 1'b0; // still stall, sets flag
+        run_inst(enc_wait_ev(1'b0, 2'd0, 4'd11, 5'd0)); // hit, clears flag
+        d_phy_status = 10'd0; d_time_now = 16'd10;
+        run_inst(enc_time(2'd1, 2'd1, 8'd10)); // DL=20
+        d_time_now = 16'd15; run_inst(enc_wait_ev(1'b1, 2'd0, 4'd8, 5'd2)); // stall, opt1
+        d_time_now = 16'd25; run_inst(enc_wait_ev(1'b1, 2'd0, 4'd8, 5'd2)); // timeout, DL=time, Z=1
+        stop_run;
+
+        // PKT_MEM, PUSH/POP, TRIG, SEND
+        do_soft_reset; start_run; d_phy_status = 10'd0; d_time_now = 16'd0;
+        run_inst(enc_ldi(2'd1, 2'd0, 8'h23)); run_inst(enc_ldi(2'd1, 2'd1, 8'h01)); // R1=0123
+        run_inst(enc_ldi(2'd2, 2'd0, 8'hEF)); run_inst(enc_ldi(2'd2, 2'd1, 8'hBE)); // R2=BEEF
+        d_pkt_ack = 1'b0; d_pkt_rdata = 16'h8000;
+        run_inst(enc_pkt(1'b0, 1'b0, 2'd2, 2'd1)); // read stall
+        d_pkt_ack = 1'b1; run_inst(enc_pkt(1'b0, 1'b0, 2'd2, 2'd1)); // read
+        d_pkt_ack = 1'b0; run_inst(enc_pkt(1'b1, 1'b1, 2'd2, 2'd1)); // write stall
+        d_pkt_ack = 1'b1; run_inst(enc_pkt(1'b1, 1'b1, 2'd2, 2'd1)); // write, addr++
+        d_pkt_rdata = 16'h00FF; run_inst(enc_pkt(1'b0, 1'b1, 2'd1, 2'd1)); // read rd==addr, no inc
+        d_pkt_rdata = 16'h1234; run_inst(enc_pkt(1'b0, 1'b1, 2'd2, 2'd1)); // read, addr++
+        d_phy_status = 10'd0; run_inst(enc_f8(2'd0, 2'd2, 2'd0, 6'd0)); // PUSH no wait
+        d_phy_status = 10'd2; run_inst(enc_f8(2'd0, 2'd2, 2'd0, 6'd1)); // PUSH stall tx_full
+        d_phy_status = 10'd0; run_inst(enc_f8(2'd0, 2'd2, 2'd0, 6'd1)); // PUSH
+        d_phy_status = 10'd8; run_inst(enc_f8(2'd1, 2'd3, 2'd0, 6'd1)); // POP stall rx_empty
+        d_phy_status = 10'd0; d_phy_csr_rdata = 16'hCAFE; run_inst(enc_f8(2'd1, 2'd3, 2'd0, 6'd1)); // POP
+        d_phy_status = 10'd8; run_inst(enc_f8(2'd1, 2'd3, 2'd0, 6'd0)); // POP imm0=0 loads 0
+        run_inst(enc_f8(2'd2, 2'd0, 2'd3, 6'd3)); // TRIG req=0 (imm1), irq (imm0)
+        run_inst(enc_f8(2'd2, 2'd0, 2'd1, 6'd0)); // TRIG req=1
+        d_send_ack = 1'b0; run_inst(enc_f8(2'd3, 2'd2, 2'd2, 6'd1)); // SEND stall
+        d_send_ack = 1'b1; run_inst(enc_f8(2'd3, 2'd2, 2'd2, 6'd1)); // SEND
+        d_send_ack = 1'b0; run_inst(enc_f8(2'd3, 2'd2, 2'd0, 6'd0)); // SEND no wait
+        stop_run;
+
+        // Control: JMP/CALL/RET, Bcc, DJNZ, BPIN, BSTAT, RET at SP=0
+        do_soft_reset; start_run; d_phy_status = 10'd0; d_pin_in = 4'b0000; d_time_now = 16'd0;
+        run_inst(enc_jmp(9'd10));
+        run_inst(enc_sys(2'd2)); // NOP
+        run_inst(enc_sys(2'd3)); // IRQ
+        run_inst(enc_call(9'd30));
+        run_inst(enc_call(9'd40));
+        run_inst(enc_sys(2'd0)); // RET -> 31
+        run_inst(enc_sys(2'd0)); // RET -> 13
+        run_inst(enc_ldi(2'd0, 2'd0, 8'h00)); // Z=1
+        run_inst(enc_bcc(3'd0, 9'd5)); // Z taken
+        run_inst(enc_bcc(3'd1, 9'd5)); // !Z not
+        run_inst(enc_ldi(2'd1, 2'd0, 8'hFF)); run_inst(enc_ldi(2'd1, 2'd1, 8'hFF));
+        run_inst(enc_ldi(2'd2, 2'd0, 8'h01)); run_inst(enc_ldi(2'd2, 2'd1, 8'h00));
+        run_inst(enc_alu(2'd1, 2'd2, 4'h1, 4'd0)); // C=1
+        run_inst(enc_bcc(3'd2, 9'd3)); // C taken
+        run_inst(enc_bcc(3'd3, 9'd3)); // !C not
+        run_inst(enc_ldi(2'd0, 2'd0, 8'h00)); run_inst(enc_ldi(2'd0, 2'd1, 8'h80)); // N=1
+        run_inst(enc_bcc(3'd4, 9'd3)); // N taken
+        run_inst(enc_bcc(3'd5, 9'd3)); // !N not
+        d_phy_status = 10'd0; run_inst(enc_bcc(3'd6, 9'd3)); // !rx_empty taken
+        d_phy_status = 10'd8; run_inst(enc_bcc(3'd6, 9'd3)); // rx_empty not
+        run_inst(enc_bcc(3'd7, 9'd3)); // !tx_full taken
+        d_phy_status = 10'd2; run_inst(enc_bcc(3'd7, 9'd3)); // tx_full not
+        d_phy_status = 10'd0;
+        run_inst(enc_ldi(2'd1, 2'd0, 8'h02)); run_inst(enc_ldi(2'd1, 2'd1, 8'h00));
+        run_inst(enc_djnz(2'd1, m_pc)); // 2->1 branch self
+        run_inst(enc_djnz(2'd1, m_pc)); // 1->0 fall through
+        run_inst(enc_djnz(2'd1, m_pc + 9'd7)); // 0->FFFF branch
+        d_pin_in = 4'b0001; run_inst(enc_bpin(2'd0, 1'b1, m_pc + 9'd7)); // taken
+        run_inst(enc_bpin(2'd0, 1'b0, m_pc + 9'd7)); // not (pin=1)
+        d_pin_in = 4'b1000; run_inst(enc_bpin(2'd3, 1'b1, m_pc + 9'd7)); // taken
+        run_inst(enc_bpin(2'd3, 1'b0, m_pc + 9'd7)); // not
+        d_phy_status = 10'd32; run_inst(enc_bstat(3'd1, m_pc + 9'd7)); // sync taken
+        d_phy_status = 10'd128; run_inst(enc_bstat(3'd2, m_pc + 9'd7)); // code taken
+        d_phy_status = 10'd64; run_inst(enc_bstat(3'd3, m_pc + 9'd7)); // stuff taken
+        d_phy_status = 10'd256; run_inst(enc_bstat(3'd4, m_pc + 9'd7)); // se0 taken
+        d_phy_status = 10'd1; run_inst(enc_bstat(3'd5, m_pc + 9'd7)); // tx_busy taken
+        d_phy_status = 10'd0; d_time_now = 16'd0; // DL=0, deadline_reached (diff 0)
+        run_inst(enc_bstat(3'd6, m_pc + 9'd7)); // deadline taken
+        d_phy_status = 10'd0; run_inst(enc_bstat(3'd1, m_pc + 9'd7)); // sync not taken
+        stop_run;
+        do_soft_reset; start_run;
+        run_inst(enc_sys(2'd0)); // RET at SP=0 -> STACK[3]=0, SP wraps
+        run_inst(enc_sys(2'd0)); // RET -> STACK[2]=0
+        stop_run;
+        phase_p = 0; set_defaults;
+
+        // ---- Promise 7: trig_flag sticky, trig_set priority ----
+        phase_p = 7; do_soft_reset;
+        d_trig_set = 1'b1; tick; d_trig_set = 1'b0; // set while halted
+        start_run; d_phy_status = 10'd0;
+        run_inst(enc_bstat(3'd7, m_pc + 9'd7)); // taken, clears
+        run_inst(enc_bstat(3'd7, m_pc + 9'd7)); // not taken
+        d_trig_set = 1'b1; d_imem_dout = enc_sys(2'd2); tick; d_trig_set = 1'b0; // NOP, sets flag
+        d_trig_set = 1'b1; d_imem_dout = enc_bstat(3'd7, m_pc + 9'd7); tick; d_trig_set = 1'b0; // taken, trig_set wins
+        run_inst(enc_bstat(3'd7, m_pc + 9'd7)); // taken again, clears
+        // WAIT_EV src=11, trig_set priority over clear
+        d_trig_set = 1'b1; d_imem_dout = enc_sys(2'd2); tick; d_trig_set = 1'b0;
+        d_trig_set = 1'b1; d_imem_dout = enc_wait_ev(1'b0, 2'd0, 4'd11, 5'd0); tick; d_trig_set = 1'b0; // wake, set wins
+        run_inst(enc_wait_ev(1'b0, 2'd0, 4'd11, 5'd0)); // wake, clears
+        stop_run;
+        phase_p = 0; set_defaults;
+
+        // ---- Promise 8: PIN pmode 00/01 write every bit (gpio_oe X in gates) ----
+        phase_p = 8; do_soft_reset; start_run; d_pin_in = 4'b0000; d_time_now = 16'd0;
+        run_inst(enc_pin(1'b0, 1'b0, 2'd1, 4'b1111, 4'b0101)); // first PIN after reset
+        run_inst(enc_pin(1'b0, 1'b0, 2'd0, 4'b1111, 4'b1010));
+        run_inst(enc_pin(1'b0, 1'b0, 2'd0, 4'b0001, 4'b0001));
+        run_inst(enc_pin(1'b0, 1'b0, 2'd0, 4'b0010, 4'b0010));
+        run_inst(enc_pin(1'b0, 1'b0, 2'd0, 4'b0100, 4'b0100));
+        run_inst(enc_pin(1'b0, 1'b0, 2'd0, 4'b1000, 4'b1000));
+        run_inst(enc_pin(1'b0, 1'b1, 2'd0, 4'b0001, 4'b0000));
+        run_inst(enc_pin(1'b0, 1'b1, 2'd0, 4'b0010, 4'b0010));
+        run_inst(enc_pin(1'b0, 1'b1, 2'd0, 4'b0100, 4'b0000));
+        run_inst(enc_pin(1'b0, 1'b1, 2'd0, 4'b1000, 4'b1000));
+        run_inst(enc_pin(1'b0, 1'b0, 2'd1, 4'b0001, 4'b0000));
+        run_inst(enc_pin(1'b0, 1'b0, 2'd1, 4'b0010, 4'b0010));
+        run_inst(enc_pin(1'b0, 1'b0, 2'd1, 4'b0100, 4'b0000));
+        run_inst(enc_pin(1'b0, 1'b0, 2'd1, 4'b1000, 4'b1000));
+        run_inst(enc_pin(1'b0, 1'b0, 2'd0, 4'b0000, 4'b1111)); // mask 0: no change
+        run_inst(enc_pin(1'b0, 1'b0, 2'd1, 4'b0000, 4'b0000));
+        stop_run;
+        phase_p = 0; set_defaults;
+
+        // ---- Long randomized run against the golden model ----
+        phase_p = 0;
+        for (cyc = 1; cyc <= 4000; cyc = cyc + 1) begin
+            d_rst_n    = (($random(seed) & 32'hFF) != 0);
+            d_soft_rst = (($random(seed) & 32'h7F) == 0);
+            if (m_state == 2'd2 && d_run_en && stall && d_rst_n && !d_soft_rst) begin
+                d_run_en    = 1'b1;
+                d_imem_dout = d_imem_dout;
             end else begin
-                run_en     = (($random(seed) & 32'h7) != 0);
-                imem_dout  = $random(seed);
+                d_run_en    = (($random(seed) & 32'h7) != 0);
+                d_imem_dout = $random(seed);
             end
-            host_pc_wr     = ($random(seed) & 1);
-            host_pc_wdata  = $random(seed);
-            time_now       = $random(seed);
-            pin_in         = $random(seed);
-            phy_csr_rdata  = $random(seed);
-            phy_status     = $random(seed);
-            phy_clr_late   = (($random(seed) & 32'h3) == 0);
-            host_csr_wr    = ($random(seed) & 1);
-            host_csr_addr  = $random(seed);
-            host_csr_wdata = $random(seed);
-            // Avoid unspecified host_csr_wr collisions with PIN (CSR 1) and TIME/DL or WAIT_EV opt[1] (CSR 14)
-            if (m_state == 2'd2 && run_en) begin
-                if (imem_dout[15:12] == 4'h3 && host_csr_addr == 4'd1)
-                    host_csr_wr = 1'b0;
-                if ((imem_dout[15:12] == 4'h2 || (imem_dout[15:12] == 4'h4 && imem_dout[1])) && host_csr_addr == 4'd14)
-                    host_csr_wr = 1'b0;
+            d_host_pc_wr     = ($random(seed) & 1);
+            d_host_pc_wdata  = $random(seed);
+            d_time_now       = $random(seed);
+            d_pin_in         = $random(seed);
+            d_phy_csr_rdata  = $random(seed);
+            d_phy_status     = $random(seed);
+            d_phy_clr_late   = (($random(seed) & 32'h3) == 0);
+            d_host_csr_wr    = ($random(seed) & 1);
+            d_host_csr_addr  = $random(seed);
+            d_host_csr_wdata = $random(seed);
+            // Avoid simultaneous inputs whose priority the contract does not state:
+            // host CSR1 vs PIN, host CSR14 vs TIME/WAIT_EV DL writes, host CSR write
+            // vs a lane CSR read of the same CSR, phy_clr_late vs a late-setting wait.
+            if (m_state == 2'd2 && d_run_en) begin
+                if (d_imem_dout[15:12] == 4'h3 && d_host_csr_addr == 4'd1)
+                    d_host_csr_wr = 1'b0;
+                if ((d_imem_dout[15:12] == 4'h2 || (d_imem_dout[15:12] == 4'h4 && d_imem_dout[1])) && d_host_csr_addr == 4'd14)
+                    d_host_csr_wr = 1'b0;
+                if (d_imem_dout[15:12] == 4'h5 && d_host_csr_addr == d_imem_dout[7:4])
+                    d_host_csr_wr = 1'b0;
+                if (((d_imem_dout[15:12] == 4'h2 && d_imem_dout[9:8] == 2'd3 && d_imem_dout[11:10] == 2'd0) ||
+                     (d_imem_dout[15:12] == 4'h3 && d_imem_dout[11])) )
+                    d_phy_clr_late = 1'b0;
             end
-            pkt_ack        = ($random(seed) & 1);
-            pkt_rdata      = $random(seed);
-            send_ack       = ($random(seed) & 1);
-            trig_set       = ($random(seed) & 1);
-            check_all(cyc);
-            @(posedge clk);
-            model_seq;
+            d_pkt_ack        = ($random(seed) & 1);
+            d_pkt_rdata      = $random(seed);
+            d_send_ack       = ($random(seed) & 1);
+            d_trig_set       = ($random(seed) & 1);
+            tick;
         end
 
-        if (err_p1 == 0) $display("PASS 1");
-        if (err_p2 == 0) $display("PASS 2");
-        if (err_p3 == 0) $display("PASS 3");
-        if (err_p4 == 0) $display("PASS 4");
-        if (err_p5 == 0) $display("PASS 5");
-        if (err_p6 == 0) $display("PASS 6");
-        if (err_p7 == 0) $display("PASS 7");
+        if (err_p1 == 0) $display("PASS 1"); else $display("FAIL %0d ns promise 1 err=%0d", $time, err_p1);
+        if (err_p2 == 0) $display("PASS 2"); else $display("FAIL %0d ns promise 2 err=%0d", $time, err_p2);
+        if (err_p3 == 0) $display("PASS 3"); else $display("FAIL %0d ns promise 3 err=%0d", $time, err_p3);
+        if (err_p4 == 0) $display("PASS 4"); else $display("FAIL %0d ns promise 4 err=%0d", $time, err_p4);
+        if (err_p5 == 0) $display("PASS 5"); else $display("FAIL %0d ns promise 5 err=%0d", $time, err_p5);
+        if (err_p6 == 0) $display("PASS 6"); else $display("FAIL %0d ns promise 6 err=%0d", $time, err_p6);
+        if (err_p7 == 0) $display("PASS 7"); else $display("FAIL %0d ns promise 7 err=%0d", $time, err_p7);
+        if (err_p8 == 0) $display("PASS 8"); else $display("FAIL %0d ns promise 8 err=%0d", $time, err_p8);
 
         $finish;
     end

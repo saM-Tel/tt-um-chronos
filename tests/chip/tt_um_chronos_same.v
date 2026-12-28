@@ -2,7 +2,7 @@
 // Written by chip: gives tt_um_chronos the inputs that sw/model.py was given, and compares.
 module tt_um_chronos_same;
   reg clk = 0;
-  reg [65:0] rows [0:23999];
+  reg [65:0] rows [0:113999];
   reg [65:0] row = 0;
   integer i, round = 0, cycle = 0, bad = 0, was = 0;
   reg rst_n = 1;
@@ -22,7 +22,7 @@ module tt_um_chronos_same;
   always #5 clk = ~clk;
   initial begin
     $readmemh("drive.hex", rows);
-    for (i = 0; i < 24000; i = i + 1) begin
+    for (i = 0; i < 114000; i = i + 1) begin
       if (rows[i][65]) begin
         round = round + 1;
         cycle = 0;

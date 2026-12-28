@@ -1,0 +1,30 @@
+{
+  "name": "own_mem1",
+  "why": "One bit of a memory: written while W is high",
+  "clock": "W",
+  "kind": "latch",
+  "width": 4.8,
+  "height": 3.78,
+  "transistors": 12,
+  "metal2": false,
+  "row": 2.15,
+  "least": 2.15,
+  "tried": 36,
+  "slowest": 0.27413,
+  "tight": [
+    "GatPoly of D0 next to GatPoly of wn",
+    "GatPoly of wn next to GatPoly of Q0",
+    "GatPoly of wn next to GatPoly of wn",
+    "GatPoly of W next to GatPoly of W"
+  ],
+  "versions": [
+    {
+      "at": 1798153072.955036,
+      "by": "nemochonk",
+      "width": 4.8,
+      "transistors": 12,
+      "why": "One bit of a memory: written while W is high",
+      "kept": true
+    }
+  ]
+}

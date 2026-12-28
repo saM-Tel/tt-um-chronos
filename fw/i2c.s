@@ -1,37 +1,33 @@
-; Chronos-16 I2C Controller Firmware (fw/i2c.s)
-; Supports 100 kHz (Q=150) and 400 kHz (Q=38) at 60 MHz.
-; Open-drain signaling only (PINOD / PINOD.AT).
-; Hardware deadline scheduling (SYNCDL, ADDDL, PINOD.AT, WAITDL).
-; Packet SRAM:
-;   PKT[0] = QUARTER_CYCLES
-;   PKT[1] = ADDR_7BIT
-;   PKT[2] = WR_LEN (0..8), bytes at PKT[16..16+WR_LEN-1]
-;   PKT[3] = RD_LEN (0..8), bytes stored at PKT[32..32+RD_LEN-1]
-;   PKT[4] = STATUS (0=OK, 1=NACK)
+; Chronos-16 open-drain I2C controller firmware.
+; P0=SDA, P1=SCL.  R3 holds QUARTER_CYCLES (Q) throughout.
+;
+; pulse: SCL released at entry DL+Q.  A tight BPIN poll
+; (one cycle per iteration) then waits for pin_level[1]
+; to rise, so the exit cycle tracks the actual line
+; rise, including a 1-cycle target stretch, with a
+; latency constant with respect to the line rise.
+; SYNCDL anchors DL to that poll-exit cycle (plus one
+; cycle for SYNCDL itself); the sample deadline is
+; anchor+Q-5 and the fall deadline is sample+Q, the
+; -5 absorbing the constant release->anchor latency
+; (the same -5 used for the RS/STOP rises, whose steps
+; are exact).  Exit DL = fall+Q+2 (the +2 compensates
+; the fall-phase wake offset, as in the RS exit).
+; Exit: R1 = sampled SDA, R0/R2/R3 kept.
 
 start:
     LI      R0, 0x0010
-    CSRW    PIN_MAP, R0         ; Lane 0: P0=uio[0] (SDA), P1=uio[1] (SCL)
-    PINOD   0x3, 0x3            ; Bus idle: SDA=Z, SCL=Z
+    CSRW    PIN_MAP, R0
+    PINOD   0x3, 0x3
 
     LDI     R0, 0
-    PKTLD   R3, [R0]            ; R3 = Q (QUARTER_CYCLES)
-    SYNCDL                      ; Anchor deadline to current time
-
-    ; Check WR_LEN (PKT[2])
+    PKTLD   R3, [R0]
     LDI     R0, 2
-    PKTLD   R2, [R0]            ; R2 = WR_LEN
+    PKTLD   R2, [R0]
     SUBI    R2, 0
-    BZ      check_read
+    BZ      read_only
 
-    ; Issue START: SDA=0, +2Q (t_HD;STA), SCL=0
-    ADDDL   R3
-    PINOD.AT 0x1, 0x0           ; SDA=0
-    ADDDL   R3
-    ADDDL   R3
-    PINOD.AT 0x2, 0x0           ; SCL=0
-
-    ; Send address byte: (ADDR_7BIT << 1) | 0
+    CALL    do_start
     LDI     R0, 1
     PKTLD   R0, [R0]
     SHL     R0, 1
@@ -39,66 +35,36 @@ start:
     SUBI    R0, 0
     BNZ     nack_abort
 
-    ; Write loop: WR_LEN bytes from PKT[16..]
-    LDI     R1, 16              ; R1 = pkt_idx
+    LDI     R1, 16
     LDI     R0, 2
-    PKTLD   R2, [R0]            ; R2 = wr_rem
+    PKTLD   R2, [R0]
 wr_loop:
-    CSRW    CRC_POLY_LO, R1     ; save pkt_idx
-    CSRW    CRC_POLY_HI, R2     ; save wr_rem
-    PKTLD   R0, [R1]            ; load byte to send
+    CSRW    CRC_POLY_LO, R1
+    CSRW    CRC_POLY_HI, R2
+    PKTLD   R0, [R1]
     CALL    send_byte
     SUBI    R0, 0
     BNZ     nack_abort
-    CSRR    R1, CRC_POLY_LO     ; restore pkt_idx
-    CSRR    R2, CRC_POLY_HI     ; restore wr_rem
+    CSRR    R1, CRC_POLY_LO
+    CSRR    R2, CRC_POLY_HI
     ADDI    R1, 1
     DJNZ    R2, wr_loop
 
-check_read:
-    ; Check RD_LEN (PKT[3])
     LDI     R0, 3
-    PKTLD   R2, [R0]            ; R2 = RD_LEN
+    PKTLD   R2, [R0]
     SUBI    R2, 0
     BZ      finish_ok
-
-    ; If WR_LEN > 0, issue Repeated-START; else issue START
-    LDI     R0, 2
-    PKTLD   R1, [R0]            ; R1 = WR_LEN
-    SUBI    R1, 0
-    BZ      rd_start
-
-    ; Repeated-START: SDA=Z, +Q, SCL=Z, +Q, (stretch), SDA=0, +Q, SCL=0
-    ADDDL   R3
-    PINOD.AT 0x1, 0x1           ; SDA=Z
-    ADDDL   R3
-    ADDDL   #4                  ; ensure t_LOW >= 1300 ns at 400 kHz
-    PINOD.AT 0x2, 0x2           ; SCL=Z
-    WAITDL
-sr_str:
-    BPIN    P1, 0, sr_str_wait
-    JMP     sr_hi
-sr_str_wait:
-    SYNCDL
-    BPIN    P1, 0, sr_str_wait
-sr_hi:
-    ADDDL   R3
-    ADDDL   R3                  ; t_SU;STA >= 4700 ns at 100 kHz
-    PINOD.AT 0x1, 0x0           ; SDA=0
-    ADDDL   R3
-    ADDDL   R3                  ; t_HD;STA >= 4000 ns at 100 kHz
-    PINOD.AT 0x2, 0x0           ; SCL=0
+    CALL    do_repeated_start
     JMP     rd_addr
 
-rd_start:
-    ADDDL   R3
-    PINOD.AT 0x1, 0x0           ; SDA=0
-    ADDDL   R3
-    ADDDL   R3                  ; t_HD;STA >= 4000 ns at 100 kHz
-    PINOD.AT 0x2, 0x0           ; SCL=0
+read_only:
+    LDI     R0, 3
+    PKTLD   R2, [R0]
+    SUBI    R2, 0
+    BZ      finish_empty
+    CALL    do_start
 
 rd_addr:
-    ; Send address byte: (ADDR_7BIT << 1) | 1
     LDI     R0, 1
     PKTLD   R0, [R0]
     SHL     R0, 1
@@ -107,171 +73,144 @@ rd_addr:
     SUBI    R0, 0
     BNZ     nack_abort
 
-    ; Read loop: RD_LEN bytes to PKT[32..]
-    LDI     R1, 32              ; R1 = dst pkt_idx
+    LDI     R1, 32
     LDI     R0, 3
-    PKTLD   R2, [R0]            ; R2 = rd_rem
+    PKTLD   R2, [R0]
 rd_loop:
-    CSRW    CRC_POLY_LO, R1     ; save dst pkt_idx
-    CSRW    CRC_POLY_HI, R2     ; save rd_rem
-    LDI     R0, 0               ; ACK=0 for bytes 0..RD_LEN-2
+    CSRW    CRC_POLY_LO, R1
+    CSRW    CRC_POLY_HI, R2
+    LDI     R0, 0
     SUBI    R2, 1
-    BNZ     rd_do_byte
-    LDI     R0, 1               ; NACK=1 for final byte
-rd_do_byte:
+    BNZ     rd_do
+    LDI     R0, 1
+rd_do:
     CALL    read_byte
-    CSRR    R1, CRC_POLY_LO     ; restore dst pkt_idx
-    CSRR    R2, CRC_POLY_HI     ; restore rd_rem
-    PKTST   [R1]+, R0           ; store received byte, increment R1
+    CSRR    R1, CRC_POLY_LO
+    CSRR    R2, CRC_POLY_HI
+    PKTST   [R1]+, R0
     DJNZ    R2, rd_loop
 
 finish_ok:
     CALL    do_stop
     LDI     R1, 4
     LDI     R0, 0
-    PKTST   [R1], R0            ; PKT[4] = 0 (OK)
+    PKTST   [R1], R0
+    HALT
+
+finish_empty:
+    LDI     R1, 4
+    LDI     R0, 0
+    PKTST   [R1], R0
     HALT
 
 nack_abort:
     CALL    do_stop
     LDI     R1, 4
     LDI     R0, 1
-    PKTST   [R1], R0            ; PKT[4] = 1 (NACK)
+    PKTST   [R1], R0
     HALT
 
-; ------------------------------------------------------------
-; send_byte: sends R0[7:0] MSB-first, checks ACK.
-; Returns R0 = 0 (ACK) or 1 (NACK). Uses R0, R1, R2; preserves R3 (Q).
-; ------------------------------------------------------------
+do_start:
+    SYNCDL
+    ADDDL   R3
+    PINOD.AT 0x1, 0x0
+    ADDDL   R3
+    PINOD.AT 0x2, 0x0
+    ADDDL   R3
+    RET
+
+do_repeated_start:
+    PINOD   0x1, 0x0
+    PINOD.AT 0x1, 0x1
+    ADDDL   R3
+    MOV     R1, R3
+    SUBI    R1, 5
+    PINOD.AT 0x2, 0x2
+rs_rise:
+    BPIN    P1, 0, rs_rise
+    SYNCDL
+    ADDDL   R1
+    WAITDL
+    PINOD.AT 0x1, 0x0
+    ADDDL   R3
+    WAITDL
+    PINOD.AT 0x2, 0x0
+    ADDDL   R3
+    LI      R1, 1
+    ADDDL   R1
+    RET
+
+do_stop:
+    PINOD.AT 0x1, 0x0
+    ADDDL   R3
+    MOV     R1, R3
+    SUBI    R1, 5
+    PINOD.AT 0x2, 0x2
+st_rise:
+    BPIN    P1, 0, st_rise
+    SYNCDL
+    ADDDL   R1
+    WAITDL
+    PINOD.AT 0x1, 0x1
+    RET
+
+pulse:
+    ADDDL   R3
+    PINOD.AT 0x2, 0x2
+pulse_rise:
+    BPIN    P1, 0, pulse_rise
+    SYNCDL
+    MOV     R1, R3
+    SUBI    R1, 5
+    ADDDL   R1
+    WAITDL
+    PINRD   R1, 0x1
+    ADDDL   R3
+    WAITDL
+    PINOD.AT 0x2, 0x0
+    ADDDL   R3
+    CSRW    CRC_HI, R1
+    LI      R1, 1
+    ADDDL   R1
+    CSRR    R1, CRC_HI
+    RET
+
 send_byte:
     LDI     R2, 8
 sb_loop:
-    ADDDL   R3
     LDI     R1, 0x80
     AND     R1, R0
     BZ      sb_zero
-    PINOD.AT 0x1, 0x1           ; SDA=Z (bit=1)
-    JMP     sb_clk
+    PINOD.AT 0x1, 0x1
+    JMP     sb_go
 sb_zero:
-    PINOD.AT 0x1, 0x0           ; SDA=0 (bit=0)
-sb_clk:
-    ADDDL   R3
-    ADDDL   #4                  ; ensure t_LOW >= 1300 ns at 400 kHz (Q=38 -> 80 cyc)
-    PINOD.AT 0x2, 0x2           ; SCL=Z
-    WAITDL
-sb_str:
-    BPIN    P1, 0, sb_str_wait
-    JMP     sb_hi
-sb_str_wait:
-    SYNCDL
-    BPIN    P1, 0, sb_str_wait
-sb_hi:
-    ADDDL   R3
-    ADDDL   R3
-    PINOD.AT 0x2, 0x0           ; SCL=0
+    PINOD.AT 0x1, 0x0
+sb_go:
+    CALL    pulse
     SHL     R0, 1
     DJNZ    R2, sb_loop
-
-    ; ACK bit: release SDA=Z, raise SCL=Z, sample SDA
-    ADDDL   R3
-    PINOD.AT 0x1, 0x1           ; SDA=Z
-    ADDDL   R3
-    ADDDL   #4                  ; ensure t_LOW >= 1300 ns at 400 kHz
-    PINOD.AT 0x2, 0x2           ; SCL=Z
-    WAITDL
-sba_str:
-    BPIN    P1, 0, sba_str_wait
-    JMP     sba_hi
-sba_str_wait:
-    SYNCDL
-    BPIN    P1, 0, sba_str_wait
-sba_hi:
-    ADDDL   R3
-    WAITDL
-    PINRD   R0, 0x1             ; Sample P0 (SDA)
-    ANDI    R0, 1
-    ADDDL   R3
-    PINOD.AT 0x2, 0x0           ; SCL=0
+    PINOD.AT 0x1, 0x1
+    CALL    pulse
+    MOV     R0, R1
     RET
 
-; ------------------------------------------------------------
-; read_byte: reads 8 bits MSB-first into R0, sends ACK=R0_in[0].
-; Uses R0, R1, R2; preserves R3 (Q).
-; ------------------------------------------------------------
 read_byte:
-    CSRW    MATCH_CFG, R0       ; save ack_bit
-    LDI     R0, 0               ; clear accumulator
+    PINOD.AT 0x1, 0x1
+    CSRW    MATCH_CFG, R0
+    LDI     R0, 0
     LDI     R2, 8
-    ADDDL   R3
-    PINOD.AT 0x1, 0x1           ; Release SDA=Z
 rb_loop:
-    ADDDL   R3
-    ADDDL   R3
-    ADDDL   #4                  ; ensure t_LOW >= 1300 ns at 400 kHz
-    PINOD.AT 0x2, 0x2           ; SCL=Z
-    WAITDL
-rb_str:
-    BPIN    P1, 0, rb_str_wait
-    JMP     rb_hi
-rb_str_wait:
-    SYNCDL
-    BPIN    P1, 0, rb_str_wait
-rb_hi:
-    ADDDL   R3
-    WAITDL
-    PINRD   R1, 0x1             ; Sample P0 (SDA)
-    ANDI    R1, 1
+    CALL    pulse
     SHL     R0, 1
     OR      R0, R1
-    ADDDL   R3
-    PINOD.AT 0x2, 0x0           ; SCL=0
     DJNZ    R2, rb_loop
-
-    ; Drive ACK (0) or NACK (1=Z)
     CSRR    R1, MATCH_CFG
-    ADDDL   R3
     SUBI    R1, 0
     BZ      rb_ack
-    PINOD.AT 0x1, 0x1           ; NACK=Z
-    JMP     rb_ack_clk
+    PINOD.AT 0x1, 0x1
+    JMP     rb_go
 rb_ack:
-    PINOD.AT 0x1, 0x0           ; ACK=0
-rb_ack_clk:
-    ADDDL   R3
-    ADDDL   #4                  ; ensure t_LOW >= 1300 ns at 400 kHz
-    PINOD.AT 0x2, 0x2           ; SCL=Z
-    WAITDL
-rba_str:
-    BPIN    P1, 0, rba_str_wait
-    JMP     rba_hi
-rba_str_wait:
-    SYNCDL
-    BPIN    P1, 0, rba_str_wait
-rba_hi:
-    ADDDL   R3
-    ADDDL   R3
-    PINOD.AT 0x2, 0x0           ; SCL=0
-    RET
-
-; ------------------------------------------------------------
-; do_stop: issues STOP (SDA=0, +Q, SCL=Z, +Q, SDA=Z)
-; ------------------------------------------------------------
-do_stop:
-    ADDDL   R3
-    PINOD.AT 0x1, 0x0           ; SDA=0
-    ADDDL   R3
-    ADDDL   #4                  ; ensure t_LOW >= 1300 ns at 400 kHz
-    PINOD.AT 0x2, 0x2           ; SCL=Z
-    WAITDL
-st_str:
-    BPIN    P1, 0, st_str_wait
-    JMP     st_hi
-st_str_wait:
-    SYNCDL
-    BPIN    P1, 0, st_str_wait
-st_hi:
-    ADDDL   R3
-    ADDDL   R3                  ; t_SU;STO >= 4000 ns at 100 kHz
-    PINOD.AT 0x1, 0x1           ; SDA=Z
-    WAITDL
+    PINOD.AT 0x1, 0x0
+rb_go:
+    CALL    pulse
     RET

@@ -174,15 +174,7 @@ module lane_core (
         endcase
     end
 
-    // Bit-reverse helper for SWP
-    function [15:0] bitrev16;
-        input [15:0] x;
-        integer k;
-        begin
-            for (k = 0; k < 16; k = k + 1)
-                bitrev16[k] = x[15 - k];
-        end
-    endfunction
+    // SWP bit-reverse is written as an explicit concatenation below.
 
     // ALU combinational
     wire [3:0] alu_sh = (alu_imm4 == 4'd0) ? rs_val[3:0] : alu_imm4;
@@ -320,7 +312,7 @@ module lane_core (
                         4'hD: begin alu_res = rd_val | {12'd0, alu_imm4}; alu_wr_rd = 1'b1; alu_wr_flags = 1'b1; end
                         4'hE: begin c_crc_step_en = 1'b1; c_crc_step_bit = rs_val[0]; end
                         4'hF: begin
-                            alu_res = alu_imm4[0] ? bitrev16(rs_val) : {rs_val[7:0], rs_val[15:8]};
+                            alu_res = alu_imm4[0] ? {rs_val[0], rs_val[1], rs_val[2], rs_val[3], rs_val[4], rs_val[5], rs_val[6], rs_val[7], rs_val[8], rs_val[9], rs_val[10], rs_val[11], rs_val[12], rs_val[13], rs_val[14], rs_val[15]} : {rs_val[7:0], rs_val[15:8]};
                             alu_wr_rd = 1'b1;
                             alu_wr_flags = 1'b1;
                         end
@@ -476,7 +468,7 @@ module lane_core (
     reg [3:0]  lane_csr_addr;
     reg [15:0] lane_csr_wdata;
     reg        lane_clr_late;
-    integer    j;
+    reg        ldi_carry;
 
     always @(posedge clk) begin
         if (!rst_n || soft_rst) begin
@@ -588,7 +580,7 @@ module lane_core (
                                         2'd1: next_val = {imm8, rd_val[7:0]};
                                         2'd2: next_val = {8'hFF, imm8};
                                         default: begin
-                                            {flag_c, next_val} = {1'b0, rd_val} + {9'd0, imm8};
+                                            {ldi_carry, next_val} = {1'b0, rd_val} + {9'd0, imm8};
                                         end
                                     endcase
                                     case (rd_idx)
@@ -597,6 +589,7 @@ module lane_core (
                                         2'd2: R2 <= next_val;
                                         default: R3 <= next_val;
                                     endcase
+                                    if (rs_idx == 2'd3) flag_c <= ldi_carry;
                                     flag_z <= (next_val == 16'd0);
                                     flag_n <= next_val[15];
                                 end
@@ -639,26 +632,64 @@ module lane_core (
                                         late_flag <= 1'b1;
                                     case (pin_mode)
                                         2'd0: begin
-                                            for (j = 0; j < 4; j = j + 1) begin
-                                                if (pin_mask[j]) begin
-                                                    if (!pin_is_oe) begin
-                                                        gpio_oe[j]  <= 1'b1;
-                                                        gpio_out[j] <= pin_val[j];
+                                            if (pin_mask[0]) begin
+                                                if (!pin_is_oe) begin
+                                                    gpio_oe[0]  <= 1'b1;
+                                                    gpio_out[0] <= pin_val[0];
+                                                end else begin
+                                                    if (pin_val[0] == 1'b0) begin
+                                                        gpio_oe[0]  <= 1'b1;
+                                                        gpio_out[0] <= 1'b0;
                                                     end else begin
-                                                        if (pin_val[j] == 1'b0) begin
-                                                            gpio_oe[j]  <= 1'b1;
-                                                            gpio_out[j] <= 1'b0;
-                                                        end else begin
-                                                            gpio_oe[j] <= 1'b0;
-                                                        end
+                                                        gpio_oe[0] <= 1'b0;
+                                                    end
+                                                end
+                                            end
+                                            if (pin_mask[1]) begin
+                                                if (!pin_is_oe) begin
+                                                    gpio_oe[1]  <= 1'b1;
+                                                    gpio_out[1] <= pin_val[1];
+                                                end else begin
+                                                    if (pin_val[1] == 1'b0) begin
+                                                        gpio_oe[1]  <= 1'b1;
+                                                        gpio_out[1] <= 1'b0;
+                                                    end else begin
+                                                        gpio_oe[1] <= 1'b0;
+                                                    end
+                                                end
+                                            end
+                                            if (pin_mask[2]) begin
+                                                if (!pin_is_oe) begin
+                                                    gpio_oe[2]  <= 1'b1;
+                                                    gpio_out[2] <= pin_val[2];
+                                                end else begin
+                                                    if (pin_val[2] == 1'b0) begin
+                                                        gpio_oe[2]  <= 1'b1;
+                                                        gpio_out[2] <= 1'b0;
+                                                    end else begin
+                                                        gpio_oe[2] <= 1'b0;
+                                                    end
+                                                end
+                                            end
+                                            if (pin_mask[3]) begin
+                                                if (!pin_is_oe) begin
+                                                    gpio_oe[3]  <= 1'b1;
+                                                    gpio_out[3] <= pin_val[3];
+                                                end else begin
+                                                    if (pin_val[3] == 1'b0) begin
+                                                        gpio_oe[3]  <= 1'b1;
+                                                        gpio_out[3] <= 1'b0;
+                                                    end else begin
+                                                        gpio_oe[3] <= 1'b0;
                                                     end
                                                 end
                                             end
                                         end
                                         2'd1: begin
-                                            for (j = 0; j < 4; j = j + 1) begin
-                                                if (pin_mask[j]) gpio_oe[j] <= pin_val[j];
-                                            end
+                                            if (pin_mask[0]) gpio_oe[0] <= pin_val[0];
+                                            if (pin_mask[1]) gpio_oe[1] <= pin_val[1];
+                                            if (pin_mask[2]) gpio_oe[2] <= pin_val[2];
+                                            if (pin_mask[3]) gpio_oe[3] <= pin_val[3];
                                         end
                                         2'd2: begin
                                             if (!pin_is_oe) begin

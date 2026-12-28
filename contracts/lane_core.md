@@ -64,9 +64,9 @@ module lane_core (
 | `pin_map`, `gpio_out`, `gpio_oe` | out | 16/4/4 | `CSR 0` (`PIN_MAP`) and `CSR 1` (`PIN_OUT` val `[3:0]` and oe `[7:4]`) |
 | `pin_rise`, `pin_fall` | out | 4 | Combinational 1-cycle edge pulses (`pin_in & ~pin_prev`, `~pin_in & pin_prev`) |
 | `phy_csr_*` | out/in | 1/1/4/16/16 | Combinational master bus to `lane_phy` CSRs `3..13` (also used by `PUSH`/`POP`) |
-| `crc_step_en`, `crc_step_bit` | out | 1 | 1-cycle manual `CRCSTEP` pulse and bit |
+| `crc_step_en`, `crc_step_bit` | out/in | 1/1 | 1-cycle manual `CRCSTEP` pulse and bit |
 | `phy_status` | in | 10 | `[0]=tx_busy, [1]=tx_full, [2]=tx_empty, [3]=rx_empty, [4]=rx_full, [5]=sync_hit, [6]=stuff_err, [7]=code_err, [8]=se0_det, [9]=rx_ovf` |
-| `phy_clr_late`, `late_flag` | in/out | 1 | Clear strobe from `CLR_ERR` and sticky missed-deadline flag |
+| `phy_clr_late`, `late_flag` | in/out | 1/1 | Clear strobe from `CLR_ERR` and sticky missed-deadline flag |
 | `host_csr_*`, `core_csr_rdata` | in/out | 1/4/16/16 | Host write/read access to core-owned CSRs (`0, 1, 2, 14, 15`) |
 | `pkt_*`, `send_*`, `trig_*` | out/in | various | Packet SRAM Port B, inter-lane `SEND`, and `TRIG` interfaces (`trig_set` sets sticky `trig_flag`) |
 
@@ -98,3 +98,4 @@ module lane_core (
    - `op=4'hE` BPIN `{4'hE, pin[11:10], pol[9], addr[8:0]}`: if `pin_in[pin]==pol`, `pc_next=addr`.
    - `op=4'hF` BSTAT `{4'hF, flag[11:9], addr[8:0]}`: `0:late_flag, 1:sync_hit, 2:code_err, 3:stuff_err, 4:se0_det, 5:tx_busy, 6:deadline_reached, 7:trig_flag` (clears `trig_flag` if taken).
 7. Sticky `trig_flag`: set to `1` on `trig_set == 1`; `trig_set` takes priority over clearing by `WAIT_EV` or `BSTAT` on the same cycle.
+8. Synthesis form: the `op=4'h3` PIN `pmode=00` and `pmode=01` cases must write `gpio_oe`/`gpio_out` with explicit, unrolled assignments for each of `j = 0..3` (constant bit-selects). No module-level loop variable with dynamic bit-select writes to `gpio_oe`/`gpio_out` anywhere in the module. Behavior must be identical to Promise 6; this form is required because the synthesized netlist produced X on CSR 1 bits 7:4 (`gpio_oe`) in `lane.gates-test`.

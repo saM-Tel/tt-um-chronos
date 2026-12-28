@@ -1,0 +1,1 @@
+{'paths': [(None, None), (None, None), ('/usr/bin/librelane', False), ('/usr/local/bin/librelane', False), ('/home/sam/bin/librelane', False), ('/home/sam/.local/bin/librelane', False), ('/home/sam/librelane-devshell-x86_64.AppImage', True)], 'chip_module': False, 'librelane_module': False}

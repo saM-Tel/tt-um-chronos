@@ -1,0 +1,63 @@
+name: LibreLane Harden (tt_um_chronos)
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_tag:
+        description: "LibreLane run tag"
+        required: false
+        default: "ci"
+  push:
+    branches:
+      - harden
+
+jobs:
+  harden:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      LIBRELANE_IMAGE: ghcr.io/librelane/librelane:3.1.1
+      RUN_TAG: ${{ inputs.run_tag || 'ci' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache IHP SG13CMOS5L PDK
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.ciel
+          key: pdk-ihp-sg13cmos5l-librelane-3.1.1
+
+      - name: Pull LibreLane container
+        run: docker pull "$LIBRELANE_IMAGE"
+
+      - name: Run LibreLane hardening with Chip.MacroStripes plugin
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/.ciel" "$GITHUB_WORKSPACE/ci/librelane/runs"
+          docker run --rm \
+            -u "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -e PDK_ROOT=/pdk \
+            -e RUN_TAG="$RUN_TAG" \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -v "$GITHUB_WORKSPACE/.ciel:/pdk" \
+            -w /work \
+            "$LIBRELANE_IMAGE" \
+            python3 ci/librelane/run_harden.py
+
+      - name: Upload hardening outputs & logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: librelane-${{ env.RUN_TAG }}-${{ github.run_number }}
+          retention-days: 30
+          path: |
+            ci/librelane/runs/*/final/
+            ci/librelane/runs/*/flow.log
+            ci/librelane/runs/*/error.log
+            ci/librelane/runs/*/warning.log
+            ci/librelane/runs/*/resolved.json
+            ci/librelane/runs/*/*/metrics.csv
+            ci/librelane/runs/*/*/or_metrics_out.json
+            ci/librelane/runs/*/*/*.rpt

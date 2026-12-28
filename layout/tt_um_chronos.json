@@ -1,18 +1,83 @@
 {
   "top": "tt_um_chronos",
-  "process": "",
-  "clock": "",
-  "mhz": 0.0,
-  "volt": 0.0,
-  "files": [],
+  "process": "ihp-sg13cmos5l",
+  "clock": "clk",
+  "mhz": 60.0,
+  "volt": 1.2,
+  "files": [
+    "layout/tt_um_chronos_tuned.v"
+  ],
   "included": [],
-  "space": null,
-  "tile": "",
-  "macros": [],
+  "space": [
+    1724.16,
+    710.64
+  ],
+  "tile": "8x4",
+  "macros": [
+    {
+      "name": "RM_IHPSG13_2P_512x16_c2_bm_bist",
+      "part": "u_stream_router.u_pkt_sram",
+      "x": 171.18,
+      "y": 3.78,
+      "turn": "FS"
+    },
+    {
+      "name": "RM_IHPSG13_1P_512x16_c2_bm_bist",
+      "part": "g_lane[0].u_lane.u_imem",
+      "x": 581.79,
+      "y": 3.78,
+      "turn": "FS"
+    },
+    {
+      "name": "RM_IHPSG13_1P_512x16_c2_bm_bist",
+      "part": "g_lane[1].u_lane.u_imem",
+      "x": 826.59,
+      "y": 3.78,
+      "turn": "FS"
+    },
+    {
+      "name": "RM_IHPSG13_1P_512x16_c2_bm_bist",
+      "part": "g_lane[2].u_lane.u_imem",
+      "x": 1071.39,
+      "y": 3.78,
+      "turn": "FS"
+    },
+    {
+      "name": "RM_IHPSG13_1P_512x16_c2_bm_bist",
+      "part": "g_lane[3].u_lane.u_imem",
+      "x": 1316.19,
+      "y": 3.78,
+      "turn": "FS"
+    }
+  ],
   "hand": [],
+  "found": {
+    "mark": "5097b883820afe1fe42c",
+    "tries": 360,
+    "seconds": 312.716182,
+    "was": {
+      "slack": 0.47854849795500487,
+      "crowded": 0.16228813559322033,
+      "wire_mm": 2858.0677542281433,
+      "tight": 2.358946520929346
+    },
+    "now": {
+      "slack": 0.48815818230311125,
+      "crowded": 0.07810734463276836,
+      "wire_mm": 2817.6875973743904,
+      "tight": 2.392004737094001
+    }
+  },
   "cells": [],
-  "settings": {},
-  "tuned": false,
+  "settings": {
+    "FP_CORE_UTIL": 55.0,
+    "GRT_ADJUSTMENT": 0.3,
+    "GRT_ALLOW_CONGESTION": true,
+    "PL_ROUTABILITY_DRIVEN": true,
+    "PL_TARGET_DENSITY_PCT": 31.0,
+    "SYNTH_STRATEGY": "AREA 0"
+  },
+  "tuned": true,
   "tune": "",
   "scan": false,
   "part": false

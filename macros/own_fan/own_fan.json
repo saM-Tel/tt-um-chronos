@@ -1,0 +1,30 @@
+{
+  "name": "own_fan",
+  "why": "Full adder with both results inverted",
+  "clock": "",
+  "kind": "gate",
+  "width": 9.12,
+  "height": 3.78,
+  "transistors": 24,
+  "metal2": true,
+  "row": 5.01,
+  "least": 5.01,
+  "tried": 378,
+  "slowest": 0.421386,
+  "tight": [
+    "GatPoly of CI next to GatPoly of B",
+    "GatPoly of CN next to GatPoly of CI",
+    "Metal1 of A next to Metal1 of B",
+    "Metal1 of CN next to Metal1 of x1"
+  ],
+  "versions": [
+    {
+      "at": 1798153094.4632416,
+      "by": "nemochonk",
+      "width": 9.12,
+      "transistors": 24,
+      "why": "Full adder with both results inverted",
+      "kept": true
+    }
+  ]
+}

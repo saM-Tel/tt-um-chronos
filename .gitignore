@@ -1,0 +1,12 @@
+# Chip-conductor local state, AI config, and scratch files (keep private!)
+.chip/
+models.toml
+models.toml.bak-*
+team.toml.bak-*
+diag_*.py
+*.log
+__pycache__/
+*.pyc
+runs/
+ci/librelane/runs/
+.DS_Store

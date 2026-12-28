@@ -8,8 +8,8 @@ local_only = []
 language = "verilog"
 
 [limits]
-cores = 0            # 0 = all of them
-memory_mb = 8192     # what all running steps may claim together
+cores = 10           # 0 = all of them
+memory_mb = 16384    # what all running steps may claim together
 
 # ---- pin_matrix ----
 
@@ -183,64 +183,6 @@ name = "line-36-state-is-not-updated"
 test = "crc_engine.test"
 file = "rtl/crc_engine.v"
 find = '''state <= 32'd0;'''
-replace = ''';'''
-
-# ---- lane_core ----
-
-[[step]]
-id = "lane_core.lint"
-module = "lane_core"
-inputs = ["rtl/lane_core.v"]
-run = [["iverilog", "-g2012", "-Wall", "-Wno-timescale", "-t", "null", "-s", "lane_core", "rtl/lane_core.v"]]
-gate = { kind = "exit-code", forbid = "warning" }
-
-[[step]]
-id = "lane_core.test"
-module = "lane_core"
-needs = ["lane_core.lint"]
-inputs = ["rtl/lane_core.v", "tests/lane_core_tb.v"]
-run = [["iverilog", "-g2012", "-o", "sim", "rtl/lane_core.v", "tests/lane_core_tb.v"], ["vvp", "-n", "sim"]]
-gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL)" }
-timeout_s = 120
-
-[[step]]
-id = "lane_core.gates"
-module = "lane_core"
-needs = ["lane_core.test"]
-inputs = ["rtl/lane_core.v"]
-run = [["yosys|yowasp-yosys", "-q", "-p", "read_verilog -sv rtl/lane_core.v; synth -flatten -top lane_core; check -assert; select -assert-none t:$_DLATCH*; tee -o size.txt stat; tee -a size.txt ltp -noff; write_verilog -noattr gates.v"]]
-outputs = ["gates.v", "size.txt"]
-gate = { kind = "exit-code" }
-memory_mb = 1024
-
-[[step]]
-id = "lane_core.gates-test"
-module = "lane_core"
-needs = ["lane_core.gates"]
-inputs = ["tests/lane_core_tb.v"]
-run = [["iverilog", "-g2012", "-o", "sim", "gates.v", "tests/lane_core_tb.v"], ["vvp", "-n", "sim"]]
-gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL)" }
-timeout_s = 300
-
-[[bug]]
-name = "line-53-a-constant-is-off"
-test = "lane_core.test"
-file = "rtl/lane_core.v"
-find = '''localparam [1:0] ST_HALT     = 2'd0;'''
-replace = '''localparam [1:0] ST_HALT     = 2'd1;'''
-
-[[bug]]
-name = "line-319-alu_wr_rd-is-not-updated"
-test = "lane_core.test"
-file = "rtl/lane_core.v"
-find = '''4'hC: begin alu_res = rd_val & {12'd0, alu_imm4}; alu_wr_rd = 1'b1; alu_wr_flags = 1'b1; end'''
-replace = '''4'hC: begin alu_res = rd_val & {12'd0, alu_imm4}; ; alu_wr_flags = 1'b1; end'''
-
-[[bug]]
-name = "line-565-stalled_prev-is-not-updated"
-test = "lane_core.test"
-file = "rtl/lane_core.v"
-find = '''stalled_prev <= 1'b1;'''
 replace = ''';'''
 
 # ---- lane_phy ----
@@ -454,16 +396,6 @@ run = [["iverilog", "-g2012", "-o", "sim", "gates.v", "macros/RM_IHPSG13_1P_512x
 gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL)" }
 timeout_s = 300
 
-# ---- model, software ----
-
-[[step]]
-id = "model.test"
-module = "model"
-inputs = ["sw/model.py", "tests/model_test.py", "tests/chip/fence.py", "tests/chip/chip_board.py"]
-run = [["python|python3|py", "-I", "tests/chip/fence.py", "tests/model_test.py"]]
-gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL|Traceback)" }
-timeout_s = 300
-
 # ---- assembler, software ----
 
 [[step]]
@@ -557,25 +489,282 @@ gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL|Traceback)" }
 timeout_s = 1800
 
 [[bug]]
+name = "line-21"
+test = "fw_uart.test"
+file = "fw/uart.s"
+find = '''LDI     R2, 0'''
+replace = '''LDI     R2, 1'''
+
+[[bug]]
+name = "line-34"
+test = "fw_spi.test"
+file = "fw/spi.s"
+find = '''SHL  R2, 7'''
+replace = '''SHL  R2, 8'''
+
+[[bug]]
+name = "line-55"
+test = "fw_spi.test"
+file = "fw/spi.s"
+find = '''PINOE 0xF, 0xB'''
+replace = '''PINOE 0x10, 0xB'''
+
+[[bug]]
+name = "line-91"
+test = "fw_spi.test"
+file = "fw/spi.s"
+find = '''ANDI R2, 1'''
+replace = '''ANDI R2, 2'''
+
+# ---- own_mem1, a mask ----
+
+[[step]]
+id = "own_mem1.mask"
+module = "own_mem1"
+inputs = ["macros/own_mem1/own_mem1_model.v", "macros/own_mem1/own_mem1_tb.v"]
+run = [["iverilog", "-g2012", "-o", "sim", "macros/own_mem1/own_mem1_model.v", "macros/own_mem1/own_mem1_tb.v"], ["vvp", "-n", "sim"]]
+gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL)" }
+timeout_s = 120
+
+# ---- own_fan, a mask ----
+
+[[step]]
+id = "own_fan.mask"
+module = "own_fan"
+inputs = ["macros/own_fan/own_fan_model.v", "macros/own_fan/own_fan_tb.v"]
+run = [["iverilog", "-g2012", "-o", "sim", "macros/own_fan/own_fan_model.v", "macros/own_fan/own_fan_tb.v"], ["vvp", "-n", "sim"]]
+gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL)" }
+timeout_s = 120
+
+# ---- fw_bridge_mitm, software ----
+
+[[step]]
+id = "fw_bridge_mitm.test"
+module = "fw_bridge_mitm"
+inputs = ["fw/bridge_mitm.s", "sw/loader.py", "sw/assembler.py", "rtl/tt_um_chronos.v", "rtl/lane.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "rtl/lane_phy.v", "rtl/crc_engine.v", "rtl/lane_core.v", "rtl/stream_router.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "rtl/pin_matrix.v", "rtl/host_if.v", "tests/fw_bridge_mitm_test.py", "tests/chip/fence.py", "tests/chip/chip_board.py"]
+run = [["chip", "live-run", "tt_um_chronos", "tests/fw_bridge_mitm_test.py", "--mhz", "60", "fw/bridge_mitm.s", "sw/loader.py", "sw/assembler.py", "rtl/tt_um_chronos.v", "rtl/lane.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "rtl/lane_phy.v", "rtl/crc_engine.v", "rtl/lane_core.v", "rtl/stream_router.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "rtl/pin_matrix.v", "rtl/host_if.v"]]
+gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL|Traceback)" }
+timeout_s = 1800
+
+
+[[bug]]
+name = "line-17"
+test = "fw_bridge_mitm.test"
+file = "fw/bridge_mitm.s"
+find = '''.equ PHY_CFG_TX,    0x0080   ; NRZ, push-pull, LSB-first'''
+replace = '''.equ PHY_CFG_TX,    0x90   ; NRZ, push-pull, LSB-first'''
+
+[[bug]]
+name = "line-20"
+test = "fw_bridge_mitm.test"
+file = "fw/bridge_mitm.s"
+find = '''.equ PIN_MAP_L1,    0x0001   ; P0 = uio[1]'''
+replace = '''.equ PIN_MAP_L1,    0x2   ; P0 = uio[1]'''
+
+[[bug]]
+name = "line-27"
+test = "fw_bridge_mitm.test"
+file = "fw/bridge_mitm.s"
+find = '''.org 0'''
+replace = '''.org 1'''
+
+# ---- fw_usb_ls, software ----
+
+[[step]]
+id = "fw_usb_ls.test"
+module = "fw_usb_ls"
+inputs = ["fw/usb_ls.s", "sw/loader.py", "sw/assembler.py", "rtl/tt_um_chronos.v", "rtl/lane.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "rtl/lane_phy.v", "rtl/crc_engine.v", "rtl/lane_core.v", "rtl/stream_router.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "rtl/pin_matrix.v", "rtl/host_if.v", "tests/fw_usb_ls_test.py", "tests/chip/fence.py", "tests/chip/chip_board.py"]
+run = [["chip", "live-run", "tt_um_chronos", "tests/fw_usb_ls_test.py", "--mhz", "60", "fw/usb_ls.s", "sw/loader.py", "sw/assembler.py", "rtl/tt_um_chronos.v", "rtl/lane.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "rtl/lane_phy.v", "rtl/crc_engine.v", "rtl/lane_core.v", "rtl/stream_router.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "rtl/pin_matrix.v", "rtl/host_if.v"]]
+gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL|Traceback)" }
+timeout_s = 1800
+
+[[bug]]
+name = "line-38"
+test = "fw_usb_ls.test"
+file = "fw/usb_ls.s"
+find = '''LI   R2, 1270'''
+replace = '''LI   R2, 1428'''
+
+[[bug]]
+name = "line-146"
+test = "fw_usb_ls.test"
+file = "fw/usb_ls.s"
+find = '''LDI  R2, 4'''
+replace = '''LDI  R2, 5'''
+
+# ---- lane_core ----
+
+[[step]]
+id = "lane_core.lint"
+module = "lane_core"
+inputs = ["rtl/lane_core.v"]
+run = [["iverilog", "-g2012", "-Wall", "-Wno-timescale", "-t", "null", "-s", "lane_core", "rtl/lane_core.v"]]
+gate = { kind = "exit-code", forbid = "warning" }
+
+[[step]]
+id = "lane_core.test"
+module = "lane_core"
+needs = ["lane_core.lint"]
+inputs = ["rtl/lane_core.v", "tests/lane_core_tb.v"]
+run = [["iverilog", "-g2012", "-o", "sim", "rtl/lane_core.v", "tests/lane_core_tb.v"], ["vvp", "-n", "sim"]]
+gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL)" }
+timeout_s = 120
+
+[[step]]
+id = "lane_core.gates"
+module = "lane_core"
+needs = ["lane_core.test"]
+inputs = ["rtl/lane_core.v"]
+run = [["yosys|yowasp-yosys", "-q", "-p", "read_verilog -sv rtl/lane_core.v; synth -flatten -top lane_core; check -assert; select -assert-none t:$_DLATCH*; tee -o size.txt stat; tee -a size.txt ltp -noff; write_verilog -noattr gates.v"]]
+outputs = ["gates.v", "size.txt"]
+gate = { kind = "exit-code" }
+memory_mb = 1024
+
+[[step]]
+id = "lane_core.gates-test"
+module = "lane_core"
+needs = ["lane_core.gates"]
+inputs = ["tests/lane_core_tb.v"]
+run = [["iverilog", "-g2012", "-o", "sim", "gates.v", "tests/lane_core_tb.v"], ["vvp", "-n", "sim"]]
+gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL)" }
+timeout_s = 300
+
+[[bug]]
+name = "line-53-a-constant-is-off"
+test = "lane_core.test"
+file = "rtl/lane_core.v"
+find = '''localparam [1:0] ST_HALT     = 2'd0;'''
+replace = '''localparam [1:0] ST_HALT     = 2'd1;'''
+
+[[bug]]
+name = "line-843-trig_flag-is-not-updated"
+test = "lane_core.test"
+file = "rtl/lane_core.v"
+find = '''trig_flag <= 1'b0;'''
+replace = ''';'''
+
+[[bug]]
+name = "line-70-a-constant-is-off"
+test = "lane_core.test"
+file = "rtl/lane_core.v"
+find = '''wire st_tx_busy   = phy_status[0];'''
+replace = '''wire st_tx_busy   = phy_status[1];'''
+
+# ---- fw_eth10, software ----
+
+[[step]]
+id = "fw_eth10.test"
+module = "fw_eth10"
+inputs = ["fw/eth10.s", "rtl/crc_engine.v", "rtl/lane_phy.v", "rtl/tt_um_chronos.v", "rtl/lane.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "rtl/lane_core.v", "rtl/stream_router.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "rtl/pin_matrix.v", "rtl/host_if.v", "sw/loader.py", "sw/assembler.py", "tests/fw_eth10_test.py", "tests/chip/fence.py", "tests/chip/chip_board.py"]
+run = [["chip", "live-run", "tt_um_chronos", "tests/fw_eth10_test.py", "--mhz", "60", "fw/eth10.s", "rtl/crc_engine.v", "rtl/lane_phy.v", "rtl/tt_um_chronos.v", "rtl/lane.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "rtl/lane_core.v", "rtl/stream_router.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "rtl/pin_matrix.v", "rtl/host_if.v", "sw/loader.py", "sw/assembler.py"]]
+gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL|Traceback)" }
+timeout_s = 1800
+
+# ---- fw_swd, software ----
+
+[[step]]
+id = "fw_swd.test"
+module = "fw_swd"
+inputs = ["fw/swd.s", "sw/loader.py", "sw/assembler.py", "rtl/tt_um_chronos.v", "rtl/lane.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "rtl/lane_phy.v", "rtl/crc_engine.v", "rtl/lane_core.v", "rtl/stream_router.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "rtl/pin_matrix.v", "rtl/host_if.v", "tests/fw_swd_test.py", "tests/chip/fence.py", "tests/chip/chip_board.py"]
+run = [["chip", "live-run", "tt_um_chronos", "tests/fw_swd_test.py", "--mhz", "60", "fw/swd.s", "sw/loader.py", "sw/assembler.py", "rtl/tt_um_chronos.v", "rtl/lane.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "rtl/lane_phy.v", "rtl/crc_engine.v", "rtl/lane_core.v", "rtl/stream_router.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "rtl/pin_matrix.v", "rtl/host_if.v"]]
+gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL|Traceback)" }
+timeout_s = 1800
+
+# ---- fw_ws2812, software ----
+
+[[step]]
+id = "fw_ws2812.test"
+module = "fw_ws2812"
+inputs = ["fw/ws2812.s", "sw/loader.py", "sw/assembler.py", "rtl/tt_um_chronos.v", "rtl/lane.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "rtl/lane_phy.v", "rtl/crc_engine.v", "rtl/lane_core.v", "rtl/stream_router.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "rtl/pin_matrix.v", "rtl/host_if.v", "tests/fw_ws2812_test.py", "tests/chip/fence.py", "tests/chip/chip_board.py"]
+run = [["chip", "live-run", "tt_um_chronos", "tests/fw_ws2812_test.py", "--mhz", "60", "fw/ws2812.s", "sw/loader.py", "sw/assembler.py", "rtl/tt_um_chronos.v", "rtl/lane.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "rtl/lane_phy.v", "rtl/crc_engine.v", "rtl/lane_core.v", "rtl/stream_router.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "rtl/pin_matrix.v", "rtl/host_if.v"]]
+gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL|Traceback)" }
+timeout_s = 1800
+
+# ---- fw_can, software ----
+
+[[step]]
+id = "fw_can.test"
+module = "fw_can"
+inputs = ["fw/can.s", "sw/loader.py", "sw/assembler.py", "rtl/tt_um_chronos.v", "rtl/lane.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "rtl/lane_phy.v", "rtl/crc_engine.v", "rtl/lane_core.v", "rtl/stream_router.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "rtl/pin_matrix.v", "rtl/host_if.v", "tests/fw_can_test.py", "tests/chip/fence.py", "tests/chip/chip_board.py"]
+run = [["chip", "live-run", "tt_um_chronos", "tests/fw_can_test.py", "--mhz", "60", "fw/can.s", "sw/loader.py", "sw/assembler.py", "rtl/tt_um_chronos.v", "rtl/lane.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "rtl/lane_phy.v", "rtl/crc_engine.v", "rtl/lane_core.v", "rtl/stream_router.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "rtl/pin_matrix.v", "rtl/host_if.v"]]
+gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL|Traceback)" }
+timeout_s = 1800
+
+[[bug]]
+name = "line-12"
+test = "fw_ws2812.test"
+file = "fw/ws2812.s"
+find = '''LDI  R0, 0x10'''
+replace = '''LDI  R0, 0x11'''
+
+[[bug]]
+name = "line-19"
+test = "fw_ws2812.test"
+file = "fw/ws2812.s"
+find = '''CSRW PHY_CFG, #5          ; LINE_MODE=5 PWM-3slot, push-pull, MSB-first, CPOL=0'''
+replace = '''CSRW PHY_CFG, #6          ; LINE_MODE=5 PWM-3slot, push-pull, MSB-first, CPOL=0'''
+
+[[bug]]
+name = "line-21"
+test = "fw_ws2812.test"
+file = "fw/ws2812.s"
+find = '''LDI  R0, 0x70'''
+replace = '''LDI  R0, 0x7e'''
+
+[[bug]]
 name = "line-7"
-test = "model.test"
-file = "sw/model.py"
-find = '''CYCLES = 1500'''
-replace = '''pass'''
+test = "fw_eth10.test"
+file = "fw/eth10.s"
+find = '''.equ PKT_RX,        32'''
+replace = '''.equ PKT_RX,        36'''
 
 [[bug]]
-name = "line-1481"
-test = "model.test"
-file = "sw/model.py"
-find = '''seq.append({"ui_in": (ui_hi << 3) | 0, "uio_in": uio_val, "ena": 1})'''
-replace = '''seq.append({"ui_in": (ui_hi << 3) | 0, "uio_in": uio_val, "ena": 2})'''
+name = "line-15"
+test = "fw_eth10.test"
+file = "fw/eth10.s"
+find = '''.equ PHY_TX_NO_CRC, 0x4083'''
+replace = '''.equ PHY_TX_NO_CRC, 0x4893'''
 
 [[bug]]
-name = "line-49"
-test = "model.test"
-file = "sw/model.py"
-find = '''if self.cnt >= 4:'''
-replace = '''if self.cnt >= 5:'''
+name = "line-22"
+test = "fw_eth10.test"
+file = "fw/eth10.s"
+find = '''.equ CTRL_RX_CLRE,  0x0022'''
+replace = '''.equ CTRL_RX_CLRE,  0x26'''
+
+# ---- fw_jtag, software ----
+
+[[step]]
+id = "fw_jtag.test"
+module = "fw_jtag"
+inputs = ["fw/jtag.s", "sw/loader.py", "sw/assembler.py", "rtl/tt_um_chronos.v", "rtl/lane.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "rtl/lane_phy.v", "rtl/crc_engine.v", "rtl/lane_core.v", "rtl/stream_router.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "rtl/pin_matrix.v", "rtl/host_if.v", "tests/fw_jtag_test.py", "tests/chip/fence.py", "tests/chip/chip_board.py"]
+run = [["chip", "live-run", "tt_um_chronos", "tests/fw_jtag_test.py", "--mhz", "60", "fw/jtag.s", "sw/loader.py", "sw/assembler.py", "rtl/tt_um_chronos.v", "rtl/lane.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "rtl/lane_phy.v", "rtl/crc_engine.v", "rtl/lane_core.v", "rtl/stream_router.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "rtl/pin_matrix.v", "rtl/host_if.v"]]
+gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL|Traceback)" }
+timeout_s = 1800
+
+[[bug]]
+name = "line-134"
+test = "fw_jtag.test"
+file = "fw/jtag.s"
+find = '''ADDI R1, 1'''
+replace = '''ADDI R1, 2'''
+
+# ---- fw_ps2, software ----
+
+[[step]]
+id = "fw_ps2.test"
+module = "fw_ps2"
+inputs = ["fw/ps2.s", "sw/loader.py", "sw/assembler.py", "rtl/tt_um_chronos.v", "rtl/lane.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "rtl/lane_phy.v", "rtl/crc_engine.v", "rtl/lane_core.v", "rtl/stream_router.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "rtl/pin_matrix.v", "rtl/host_if.v", "tests/fw_ps2_test.py", "tests/chip/fence.py", "tests/chip/chip_board.py"]
+run = [["chip", "live-run", "tt_um_chronos", "tests/fw_ps2_test.py", "--mhz", "60", "fw/ps2.s", "sw/loader.py", "sw/assembler.py", "rtl/tt_um_chronos.v", "rtl/lane.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "rtl/lane_phy.v", "rtl/crc_engine.v", "rtl/lane_core.v", "rtl/stream_router.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "rtl/pin_matrix.v", "rtl/host_if.v"]]
+gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL|Traceback)" }
+timeout_s = 1800
+
+[[bug]]
+name = "line-17"
+test = "fw_can.test"
+file = "fw/can.s"
+find = '''.equ PKT_RX_DATA,   19'''
+replace = '''.equ PKT_RX_DATA,   21'''
 
 # ---- tt_um_chronos against the independent model ----
 
@@ -586,3 +775,25 @@ inputs = ["rtl/tt_um_chronos.v", "rtl/lane.v", "rtl/lane_phy.v", "rtl/crc_engine
 run = [["python|python3|py", "-I", "tests/chip/fence.py", "tests/chip/same.py", "tests/chip/tt_um_chronos_same.json"], ["iverilog", "-g2012", "-o", "sim", "rtl/tt_um_chronos.v", "rtl/lane.v", "rtl/lane_phy.v", "rtl/crc_engine.v", "rtl/lane_core.v", "rtl/stream_router.v", "rtl/pin_matrix.v", "rtl/host_if.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "tests/chip/tt_um_chronos_same.v"], ["vvp", "-n", "sim"]]
 gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL|Traceback)" }
 timeout_s = 1800
+
+# ---- model, software ----
+
+[[step]]
+id = "model.test"
+module = "model"
+inputs = ["sw/model.py", "rtl/tt_um_chronos.v", "rtl/lane.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist_model.v", "rtl/lane_phy.v", "rtl/crc_engine.v", "rtl/lane_core.v", "rtl/stream_router.v", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist_model.v", "rtl/pin_matrix.v", "rtl/host_if.v", "tests/model_test.py", "tests/chip/fence.py", "tests/chip/chip_board.py"]
+run = [["python|python3|py", "-I", "tests/chip/fence.py", "tests/model_test.py"]]
+gate = { kind = "text", pass = "^PASS", fail = "^(FAIL|ERROR|FATAL|Traceback)" }
+timeout_s = 300
+
+# ---- tt_um_chronos, the layout ----
+
+[[step]]
+id = "tt_um_chronos.layout"
+module = "tt_um_chronos"
+inputs = ["layout/tt_um_chronos_tuned.v", "macros/RM_IHPSG13_1P_512x16_c2_bm_bist/*", "macros/RM_IHPSG13_2P_512x16_c2_bm_bist/*", "layout/tt_um_chronos.json"]
+run = [["chip", "layout-run", "layout/tt_um_chronos.json"]]
+outputs = ["final/**"]
+gate = { kind = "signoff", file = "final/metrics.csv" }
+memory_mb = 4096
+timeout_s = 86400
