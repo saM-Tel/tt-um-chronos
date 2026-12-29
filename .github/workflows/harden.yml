@@ -14,7 +14,7 @@ on:
 jobs:
   harden:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 720
     env:
       LIBRELANE_IMAGE: ghcr.io/librelane/librelane:3.1.1
       RUN_TAG: ${{ inputs.run_tag || 'ci' }}

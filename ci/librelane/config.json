@@ -10,12 +10,12 @@
     1724.16,
     710.64
   ],
-  "DRT_ANTENNA_REPAIR_ITERS": 10,
+  "DRT_ANTENNA_REPAIR_ITERS": 5,
   "ERROR_ON_ILLEGAL_OVERLAPS": false,
   "FP_DEF_TEMPLATE": "dir::frame.def",
   "FP_SIZING": "absolute",
   "GND_PIN": "VGND",
-  "GRT_ADJUSTMENT": 0.3,
+  "GRT_ADJUSTMENT": 0.6,
   "GRT_ALLOW_CONGESTION": true,
   "LAYERS_RC": {
     "*": {
