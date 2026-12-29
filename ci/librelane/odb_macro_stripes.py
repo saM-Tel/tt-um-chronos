@@ -398,6 +398,8 @@ def extend(reader, layer):
                         continue
                     if b.xMax() <= ib.xMin() or b.xMin() >= ib.xMax() or b.yMax() <= ib.yMin() or b.yMin() >= ib.yMax():
                         continue
+                    if (b.xMin(), b.yMin(), b.xMax(), b.yMax()) in short[net_name]:
+                        continue  # pre-existing short stripe beside the macro, left as-is
                     col = next((c for c in own if c[0] <= b.xMin() and b.xMax() <= c[1]), None)
                     if col is None or not in_pin_span(inst, net_name, col, b.yMin(), b.yMax()):
                         errors.append(f"{net_name} {layer} shape x={um(b.xMin()):.2f}..{um(b.xMax()):.2f} "
