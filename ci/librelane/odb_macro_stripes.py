@@ -115,12 +115,17 @@ def extend(reader, layer):
     def obs_bands(inst):
         # Metal4 OBS bands of the macro, in placed coordinates: a stripe
         # must not run through an OBS band (it would short across the
-        # pin split the band creates).
+        # pin split the band creates).  Pin Y-spans alone already avoid
+        # the bands that split pins, so a missing getObs() degrades to
+        # pin-span-only clipping.
         master = inst.getMaster()
         orient = inst.getOrient()
         ib = inst.getBBox()
         bands = []
-        for box in master.getObs():
+        get_obs = getattr(master, "getObs", None)
+        if get_obs is None:
+            return bands
+        for box in get_obs():
             if box.getTechLayer() is None or box.getTechLayer().getName() != layer:
                 continue
             px0, py0, px1, py1 = place_box(
