@@ -374,9 +374,17 @@ def extend(reader, layer):
                             if box.xMax() > i.getBBox().xMin() and box.xMin() < i.getBBox().xMax()
                             and box.yMax() > i.getBBox().yMin() and box.yMin() < i.getBBox().yMax()]
                     if not over:
-                        if box.yMin() > ylo + full_tol or box.yMax() < yhi - full_tol:
-                            errors.append(f"{net_name} pin box x={um(box.xMin()):.2f}..{um(box.xMax()):.2f} "
-                                          f"y={um(box.yMin()):.2f}..{um(box.yMax()):.2f} is not full height")
+                        if box.yMin() <= ylo + full_tol and box.yMax() >= yhi - full_tol:
+                            continue  # full height (e.g. a short-stripe extension)
+                        # Segment above/below a macro: acceptable only on a
+                        # column of this net.
+                        if any(c[0] <= box.xMin() and box.xMax() <= c[1]
+                               for inst in macros
+                               for c in legal[inst.getName()][net_name]):
+                            continue
+                        errors.append(f"{net_name} pin box x={um(box.xMin()):.2f}..{um(box.xMax()):.2f} "
+                                      f"y={um(box.yMin()):.2f}..{um(box.yMax()):.2f} is not full height "
+                                      f"and not on a {net_name} column")
                         continue
                     for inst in over:
                         ib = inst.getBBox()
