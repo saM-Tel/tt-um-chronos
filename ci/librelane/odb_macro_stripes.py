@@ -60,18 +60,27 @@ def extend(reader, layer):
             )
 
     # --- 1-2. supply columns of each macro, with regions ---------
-    def column_x(orient, ox, mw, bx0, bx1):
-        # MY and R180 mirror horizontally across the placed macro width.
+    def place_box(orient, ox, oy, mw, mh, bx0, by0, bx1, by1):
+        # MX and R180 mirror x across the placed macro width; MY and R180
+        # mirror y across the placed macro height.
+        if orient in ("MX", "R180"):
+            px0, px1 = ox + mw - bx1, ox + mw - bx0
+        else:
+            px0, px1 = ox + bx0, ox + bx1
         if orient in ("MY", "R180"):
-            return (ox + mw - bx1, ox + mw - bx0)
-        return (ox + bx0, ox + bx1)
+            py0, py1 = oy + mh - by1, oy + mh - by0
+        else:
+            py0, py1 = oy + by0, oy + by1
+        return (px0, py0, px1, py1)
 
     def columns(inst):
         master = inst.getMaster()
         orient = inst.getOrient()
-        ox = inst.getBBox().xMin()
-        mw = master.getWidth()
+        ib = inst.getBBox()
+        ox, oy = ib.xMin(), ib.yMin()
+        mw, mh = master.getWidth(), master.getHeight()
         cols = {}  # (x0, x1) -> set of nets (one net expected)
+        yspans = {"VPWR": {}, "VGND": {}}  # net -> column -> [(y0, y1), ...]
         for mterm in master.getMTerms():
             net = {"POWER": "VPWR", "GROUND": "VGND"}.get(mterm.getSigType())
             if net is None:
@@ -80,7 +89,11 @@ def extend(reader, layer):
                 for box in mpin.getGeometry():
                     if box.getTechLayer() is None or box.getTechLayer().getName() != layer:
                         continue
-                    cols.setdefault(column_x(orient, ox, mw, box.xMin(), box.xMax()), set()).add(net)
+                    px0, py0, px1, py1 = place_box(
+                        orient, ox, oy, mw, mh, box.xMin(), box.yMin(), box.xMax(), box.yMax())
+                    c = (px0, px1)
+                    cols.setdefault(c, set()).add(net)
+                    yspans[net].setdefault(c, []).append((py0, py1))
         out = {"VPWR": {}, "VGND": {}}
         ordered = sorted(cols, key=lambda c: c[0] + c[1])
         region, last_cx, names = 0, None, {}
@@ -97,7 +110,24 @@ def extend(reader, layer):
         nreg = region + 1
         if not out["VPWR"] or not out["VGND"]:
             raise click.ClickException(f"{master.getName()} has no supply columns on {layer}")
-        return out
+        return out, yspans
+
+    def obs_bands(inst):
+        # Metal4 OBS bands of the macro, in placed coordinates: a stripe
+        # must not run through an OBS band (it would short across the
+        # pin split the band creates).
+        master = inst.getMaster()
+        orient = inst.getOrient()
+        ib = inst.getBBox()
+        bands = []
+        for box in master.getObs():
+            if box.getTechLayer() is None or box.getTechLayer().getName() != layer:
+                continue
+            px0, py0, px1, py1 = place_box(
+                orient, ib.xMin(), ib.yMin(), master.getWidth(), master.getHeight(),
+                box.xMin(), box.yMin(), box.xMax(), box.yMax())
+            bands.append((px0, py0, px1, py1))
+        return bands
 
     def centre(c):
         return (c[0] + c[1]) // 2
@@ -131,9 +161,13 @@ def extend(reader, layer):
     # --- 3. allocation -------------------------------------------------------
     alloc = {}
     legal = {}
+    yspan_map = {}
+    obs_map = {}
     for inst in macros:
-        cols = columns(inst)
+        cols, yspans = columns(inst)
         legal[inst.getName()] = cols
+        yspan_map[inst.getName()] = yspans
+        obs_map[inst.getName()] = obs_bands(inst)
         chosen = {"VPWR": [], "VGND": []}
         pair_gap = int(PAIR_GAP_UM * dbu)
 
@@ -240,11 +274,38 @@ def extend(reader, layer):
                     if box.getTechLayer() is not None and box.getTechLayer().getName() == layer and on_removed(box):
                         odb.dbBox_destroy(box)
 
+            def column_intervals(c0, c1):
+                # Full height outside the macro; inside it, only over the
+                # supply pin's own Y-spans, minus Metal4 OBS bands.
+                ivs = []
+                if ylo < ib.yMin():
+                    ivs.append((ylo, ib.yMin()))
+                for sy0, sy1 in yspan_map[inst.getName()][net_name].get((c0, c1), []):
+                    pieces = [(sy0, sy1)]
+                    for bx0, by0, bx1, by1 in obs_map[inst.getName()]:
+                        if bx1 <= c0 or bx0 >= c1:
+                            continue
+                        new_pieces = []
+                        for a, b in pieces:
+                            if by1 <= a or by0 >= b:
+                                new_pieces.append((a, b))
+                            else:
+                                if a < by0:
+                                    new_pieces.append((a, by0))
+                                if by1 < b:
+                                    new_pieces.append((by1, b))
+                        pieces = new_pieces
+                    ivs.extend(pieces)
+                if ib.yMax() < yhi:
+                    ivs.append((ib.yMax(), yhi))
+                return [(a, b) for a, b in ivs if b > a]
+
             new_vias = 0
             for c0, c1 in alloc[inst.getName()][net_name]:
-                odb.dbSBox_create(swire, m4, c0, ylo, c1, yhi, "STRIPE")
-                if bpin is not None:
-                    odb.dbBox_create(bpin, m4, c0, ylo, c1, yhi)
+                for a, b in column_intervals(c0, c1):
+                    odb.dbSBox_create(swire, m4, c0, a, c1, b, "STRIPE")
+                    if bpin is not None:
+                        odb.dbBox_create(bpin, m4, c0, a, c1, b)
                 cx = (c0 + c1) // 2
                 for r in rails:
                     if r.xMin() <= cx <= r.xMax() and (r.yMax() <= ib.yMin() or r.yMin() >= ib.yMax()):
@@ -284,6 +345,18 @@ def extend(reader, layer):
             print(f"[INFO] {net_name}: the short stripe at x={um(x0):.2f} is drawn to full height")
 
     # --- self-check -----------------------------------------------------------
+    def in_pin_span(inst, net_name, c, y0, y1):
+        # y-range inside a supply pin span of this column, minus OBS bands
+        # that overlap the column.
+        for sy0, sy1 in yspan_map[inst.getName()][net_name].get(c, []):
+            if sy0 <= y0 and y1 <= sy1:
+                if not any(
+                    bx1 > c[0] and bx0 < c[1] and by1 > y0 and by0 < y1
+                    for bx0, by0, bx1, by1 in obs_map[inst.getName()]
+                ):
+                    return True
+        return False
+
     errors = []
     for net_name in ("VPWR", "VGND"):
         net = block.findNet(net_name)
@@ -292,9 +365,25 @@ def extend(reader, layer):
                 for box in bpin.getBoxes():
                     if box.getTechLayer() is None or box.getTechLayer().getName() != layer:
                         continue
-                    if box.yMin() > ylo + full_tol or box.yMax() < yhi - full_tol:
-                        errors.append(f"{net_name} pin box x={um(box.xMin()):.2f}..{um(box.xMax()):.2f} "
-                                      f"y={um(box.yMin()):.2f}..{um(box.yMax()):.2f} is not full height")
+                    over = [i for i in macros
+                            if box.xMax() > i.getBBox().xMin() and box.xMin() < i.getBBox().xMax()
+                            and box.yMax() > i.getBBox().yMin() and box.yMin() < i.getBBox().yMax()]
+                    if not over:
+                        if box.yMin() > ylo + full_tol or box.yMax() < yhi - full_tol:
+                            errors.append(f"{net_name} pin box x={um(box.xMin()):.2f}..{um(box.xMax()):.2f} "
+                                          f"y={um(box.yMin()):.2f}..{um(box.yMax()):.2f} is not full height")
+                        continue
+                    for inst in over:
+                        ib = inst.getBBox()
+                        own = legal[inst.getName()][net_name]
+                        col = next((c for c in own if c[0] <= box.xMin() and box.xMax() <= c[1]), None)
+                        if col is None or not (
+                            box.yMax() <= ib.yMin() or box.yMin() >= ib.yMax()
+                            or in_pin_span(inst, net_name, col, box.yMin(), box.yMax())
+                        ):
+                            errors.append(f"{net_name} pin box x={um(box.xMin()):.2f}..{um(box.xMax()):.2f} "
+                                          f"y={um(box.yMin()):.2f}..{um(box.yMax()):.2f} over {inst.getName()} "
+                                          f"is not on a pin Y-span")
         for inst in macros:
             ib = inst.getBBox()
             own = legal[inst.getName()][net_name]
@@ -304,9 +393,11 @@ def extend(reader, layer):
                         continue
                     if b.xMax() <= ib.xMin() or b.xMin() >= ib.xMax() or b.yMax() <= ib.yMin() or b.yMin() >= ib.yMax():
                         continue
-                    if not any(c0 <= b.xMin() and b.xMax() <= c1 for (c0, c1) in own):
+                    col = next((c for c in own if c[0] <= b.xMin() and b.xMax() <= c[1]), None)
+                    if col is None or not in_pin_span(inst, net_name, col, b.yMin(), b.yMax()):
                         errors.append(f"{net_name} {layer} shape x={um(b.xMin()):.2f}..{um(b.xMax()):.2f} "
-                                      f"over {inst.getName()} is not on a {net_name} column")
+                                      f"y={um(b.yMin()):.2f}..{um(b.yMax()):.2f} "
+                                      f"over {inst.getName()} is not on a {net_name} pin span")
     if errors:
         for e in errors:
             print(f"[ERROR] {e}")
