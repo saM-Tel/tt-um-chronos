@@ -16,7 +16,7 @@
   "FP_SIZING": "absolute",
   "GND_PIN": "VGND",
   "GRT_ADJUSTMENT": 0.3,
-  "GRT_ALLOW_CONGESTION": false,
+  "GRT_ALLOW_CONGESTION": true,
   "LAYERS_RC": {
     "*": {
       "Metal1": {
@@ -147,7 +147,7 @@
   "PDN_VPITCH": 50.0,
   "PDN_VWIDTH": 2.1,
   "PL_ROUTABILITY_DRIVEN": true,
-  "PL_TARGET_DENSITY_PCT": 58.0,
+  "PL_TARGET_DENSITY_PCT": 45.0,
   "RIGHT_MARGIN_MULT": 6,
   "ROUTING_OBSTRUCTIONS": [
     "Metal3 171.18 3.78 573.79 221.55",
@@ -165,7 +165,7 @@
     "nom_slow_1p08V_125C",
     "nom_typ_1p20V_25C"
   ],
-  "RT_MAX_LAYER": "Metal5",
+  "RT_MAX_LAYER": "Metal4",
   "RUN_KLAYOUT_DRC": true,
   "RUN_KLAYOUT_XOR": false,
   "RUN_MAGIC_DRC": false,
