@@ -10,7 +10,7 @@
     1724.16,
     710.64
   ],
-  "DRT_ANTENNA_REPAIR_ITERS": 5,
+  "DRT_ANTENNA_REPAIR_ITERS": 2,
   "ERROR_ON_ILLEGAL_OVERLAPS": false,
   "FP_DEF_TEMPLATE": "dir::frame.def",
   "FP_SIZING": "absolute",
@@ -147,7 +147,7 @@
   "PDN_VPITCH": 50.0,
   "PDN_VWIDTH": 2.1,
   "PL_ROUTABILITY_DRIVEN": true,
-  "PL_TARGET_DENSITY_PCT": 31.0,
+  "PL_TARGET_DENSITY_PCT": 58.0,
   "RIGHT_MARGIN_MULT": 6,
   "ROUTING_OBSTRUCTIONS": [
     "Metal3 171.18 3.78 573.79 221.55",
@@ -163,8 +163,7 @@
   ],
   "RSZ_CORNERS": [
     "nom_slow_1p08V_125C",
-    "nom_typ_1p20V_25C",
-    "nom_fast_1p32V_m40C"
+    "nom_typ_1p20V_25C"
   ],
   "RT_MAX_LAYER": "Metal4",
   "RUN_KLAYOUT_DRC": true,
