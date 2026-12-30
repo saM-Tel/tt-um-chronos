@@ -16,7 +16,7 @@
   "FP_SIZING": "absolute",
   "GND_PIN": "VGND",
   "GRT_ADJUSTMENT": 0.3,
-  "GRT_ALLOW_CONGESTION": true,
+  "GRT_ALLOW_CONGESTION": false,
   "LAYERS_RC": {
     "*": {
       "Metal1": {
