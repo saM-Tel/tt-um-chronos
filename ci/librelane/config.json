@@ -44,36 +44,6 @@
       "gds": [
         "dir::../../macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist.gds"
       ],
-      "instances": {
-        "g_lane[0].u_lane.u_imem": {
-          "location": [
-            581.79,
-            3.78
-          ],
-          "orientation": "FS"
-        },
-        "g_lane[1].u_lane.u_imem": {
-          "location": [
-            826.59,
-            3.78
-          ],
-          "orientation": "FS"
-        },
-        "g_lane[2].u_lane.u_imem": {
-          "location": [
-            1071.39,
-            3.78
-          ],
-          "orientation": "FS"
-        },
-        "g_lane[3].u_lane.u_imem": {
-          "location": [
-            1316.19,
-            3.78
-          ],
-          "orientation": "FS"
-        }
-      },
       "lef": [
         "dir::../../macros/RM_IHPSG13_1P_512x16_c2_bm_bist/RM_IHPSG13_1P_512x16_c2_bm_bist.lef"
       ],
@@ -96,15 +66,6 @@
       "gds": [
         "dir::../../macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist.gds"
       ],
-      "instances": {
-        "u_stream_router.u_pkt_sram": {
-          "location": [
-            171.18,
-            3.78
-          ],
-          "orientation": "FS"
-        }
-      },
       "lef": [
         "dir::../../macros/RM_IHPSG13_2P_512x16_c2_bm_bist/RM_IHPSG13_2P_512x16_c2_bm_bist.lef"
       ],
@@ -149,18 +110,6 @@
   "PL_ROUTABILITY_DRIVEN": true,
   "PL_TARGET_DENSITY_PCT": 30.0,
   "RIGHT_MARGIN_MULT": 6,
-  "ROUTING_OBSTRUCTIONS": [
-    "Metal3 171.18 3.78 573.79 221.55",
-    "Metal4 171.18 3.78 573.79 223.55",
-    "Metal3 581.79 3.78 818.59 193.12",
-    "Metal4 581.79 3.78 818.59 195.12",
-    "Metal3 826.59 3.78 1063.39 193.12",
-    "Metal4 826.59 3.78 1063.39 195.12",
-    "Metal3 1071.39 3.78 1308.19 193.12",
-    "Metal4 1071.39 3.78 1308.19 195.12",
-    "Metal3 1316.19 3.78 1552.99 193.12",
-    "Metal4 1316.19 3.78 1552.99 195.12"
-  ],
   "RSZ_CORNERS": [
     "nom_slow_1p08V_125C",
     "nom_typ_1p20V_25C"
