@@ -15,7 +15,7 @@
   "FP_DEF_TEMPLATE": "dir::frame.def",
   "FP_SIZING": "absolute",
   "GND_PIN": "VGND",
-  "GRT_ADJUSTMENT": 0.1,
+  "GRT_ADJUSTMENT": 0.2,
   "GRT_ALLOW_CONGESTION": true,
   "LAYERS_RC": {
     "*": {
@@ -147,7 +147,7 @@
   "PDN_VPITCH": 50.0,
   "PDN_VWIDTH": 2.1,
   "PL_ROUTABILITY_DRIVEN": true,
-  "PL_TARGET_DENSITY_PCT": 35.0,
+  "PL_TARGET_DENSITY_PCT": 30.0,
   "RIGHT_MARGIN_MULT": 6,
   "ROUTING_OBSTRUCTIONS": [
     "Metal3 171.18 3.78 573.79 221.55",
