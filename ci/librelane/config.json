@@ -16,7 +16,7 @@
   "FP_SIZING": "absolute",
   "GND_PIN": "VGND",
   "GRT_ADJUSTMENT": 0.1,
-  "GRT_ALLOW_CONGESTION": false,
+  "GRT_ALLOW_CONGESTION": true,
   "LAYERS_RC": {
     "*": {
       "Metal1": {
@@ -165,7 +165,7 @@
     "nom_slow_1p08V_125C",
     "nom_typ_1p20V_25C"
   ],
-  "RT_MAX_LAYER": "Metal4",
+  "RT_MAX_LAYER": "TopMetal1",
   "RUN_KLAYOUT_DRC": true,
   "RUN_KLAYOUT_XOR": false,
   "RUN_MAGIC_DRC": false,
