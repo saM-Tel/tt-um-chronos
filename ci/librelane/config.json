@@ -15,7 +15,7 @@
   "FP_DEF_TEMPLATE": "dir::frame.def",
   "FP_SIZING": "absolute",
   "GND_PIN": "VGND",
-  "GRT_ADJUSTMENT": 0.1,
+  "GRT_ADJUSTMENT": 0.2,
   "GRT_ALLOW_CONGESTION": true,
   "LAYERS_RC": {
     "*": {
