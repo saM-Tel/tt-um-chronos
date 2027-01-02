@@ -176,10 +176,6 @@
     "dir::../../layout/tt_um_chronos_tuned.v"
   ],
   "meta": {
-    "flow": "Classic",
-    "substituting_steps": {
-      "+OpenROAD.GeneratePDN": "Chip.MacroStripes",
-      "-Odb.RemovePDNObstructions": "Chip.CheckStripes"
-    }
+    "flow": "Classic"
   }
 }
