@@ -333,8 +333,17 @@ def extend(reader, layer):
                     if (box.getTechLayer() is not None and box.getTechLayer().getName() == layer
                             and box.xMin() == x0 and box.xMax() == x1):
                         odb.dbBox_destroy(box)
-            if near or over:
-                print(f"[INFO] {net_name}: the short stripe at x={um(x0):.2f} stays, and is no port")
+            if over:
+                # Over a macro the supply-column stripes already power it;
+                # leave this dangling segment in place and it is flagged
+                # unconnected by the power-grid check. Remove it.
+                for sw in net.getSWires():
+                    for b in list(sw.getWires()):
+                        if (b.getTechLayer() is not None
+                                and b.getTechLayer().getName() == layer
+                                and (b.xMin(), b.yMin(), b.xMax(), b.yMax()) == (x0, y0, x1, y1)):
+                            odb.dbSBox_destroy(b)
+                print(f"[INFO] {net_name}: short stripe at x={um(x0):.2f} over a macro removed")
                 continue
             for a, b in ((ylo, y0), (y1, yhi)):
                 if b > a:
@@ -344,7 +353,8 @@ def extend(reader, layer):
             cx = (x0 + x1) // 2
             for r in rails:
                 ry = (r.yMin() + r.yMax()) // 2
-                if r.xMin() <= cx <= r.xMax() and not y0 <= ry <= y1:
+                if r.xMin() <= cx <= r.xMax() and not y0 <= ry <= y1 and not any(
+                        i.getBBox().yMin() < ry < i.getBBox().yMax() for i in macros):
                     for v in stack:
                         odb.dbSBox_create(swire, v, cx, ry, "STRIPE")
             print(f"[INFO] {net_name}: the short stripe at x={um(x0):.2f} is drawn to full height")
